@@ -53,24 +53,24 @@ object C {
     const val STATUS_OFF = 0xFF4E6042.toInt()
     const val BAT_OFF = 0xFF8FA37F.toInt()
 
-    const val LINE = 0x1A1C1B17          // rgba(28,27,23,.10)
+    const val LINE = 0x1A1C1B17
     const val ICON_STROKE = 0xFF4A463C.toInt()
     const val CHIP_TEXT = 0xFF3B382F.toInt()
-    const val CHIP_BG = 0x9EFFFFFF.toInt()        // rgba(255,255,255,.62)
-    const val CHIP_BORDER = 0x1F1C1B17    // rgba(28,27,23,.12)
+    const val CHIP_BG = 0x9EFFFFFF.toInt()
+    const val CHIP_BORDER = 0x1F1C1B17
     const val CHIP_ON_TEXT = 0xFFF6F3EA.toInt()
 
     const val WHO_TITLE = 0xFF22261C.toInt()
     const val WHO_SUB = 0xFF5D6A4E.toInt()
     const val DOT_ONLINE = 0xFF7E9A64.toInt()
     const val DOT_TYPING = 0xFFC9A227.toInt()
-    const val BACK_BG = 0xB8FFFFFF.toInt()        // rgba(255,255,255,.72)
-    const val BACK_BORDER = 0x121C1B17    // rgba(28,27,23,.07)
+    const val BACK_BG = 0xB8FFFFFF.toInt()
+    const val BACK_BORDER = 0x121C1B17
     const val BACK_STROKE = 0xFF3B4430.toInt()
 
     const val B_IN_BG = 0xFFFFFFFF.toInt()
     const val B_IN_TEXT = 0xFF2A2823.toInt()
-    const val B_IN_BORDER = 0x121C1B17    // rgba(28,27,23,.07)
+    const val B_IN_BORDER = 0x121C1B17
     const val B_OUT_BG = 0xFF2E3227.toInt()
     const val B_OUT_TEXT = 0xFFF2EFE4.toInt()
     const val FAIL_BG = 0xFFFBEFE9.toInt()
@@ -78,17 +78,17 @@ object C {
     const val FAIL_TEXT = 0xFF7A4A32.toInt()
     const val DOT_IDLE = 0xFFB3AC9C.toInt()
 
-    const val FIELD_BORDER = 0x0F1C1B17   // rgba(28,27,23,.06)
-    const val FIELD_SHADOW = 0x1A3C301C    // rgba(60,48,28,.10)
-    const val B_IN_SHADOW = 0x0D3C301C     // rgba(60,48,28,.05)
-    const val B_OUT_SHADOW = 0x2E2E3227    // rgba(46,50,39,.18)
-    const val SHEET_SHADOW = 0x21424E34    // rgba(66,78,52,.13)
-    const val HOME_IND = 0x331C1B17        // rgba(28,27,23,.20)
+    const val FIELD_BORDER = 0x0F1C1B17
+    const val FIELD_SHADOW = 0x1A3C301C
+    const val B_IN_SHADOW = 0x0D3C301C
+    const val B_OUT_SHADOW = 0x2E2E3227
+    const val SHEET_SHADOW = 0x21424E34
+    const val HOME_IND = 0x331C1B17
 
     const val OFF_LINE = 0xFF3E4A33.toInt()
     const val OFF_PILL_BG = 0xFF3E4A33.toInt()
     const val OFF_PILL_TEXT = 0xFFF6F3EA.toInt()
-    const val OFF_PILL_SHADOW = 0x2E3E4A33 // rgba(62,74,51,.18)
+    const val OFF_PILL_SHADOW = 0x2E3E4A33
 }
 
 /** Cairo, the three weights the page embeds. */
@@ -98,10 +98,14 @@ object Fonts {
     private var w800: Typeface? = null
 
     fun of(ctx: Context, weight: Int): Typeface {
-        return when {
-            weight >= 700 -> w800 ?: Typeface.createFromAsset(ctx.assets, "fonts/cairo_800.ttf").also { w800 = it }
-            weight >= 600 -> w600 ?: Typeface.createFromAsset(ctx.assets, "fonts/cairo_600.ttf").also { w600 = it }
-            else -> w400 ?: Typeface.createFromAsset(ctx.assets, "fonts/cairo_400.ttf").also { w400 = it }
+        return try {
+            when {
+                weight >= 700 -> w800 ?: Typeface.createFromAsset(ctx.assets, "fonts/cairo_800.ttf").also { w800 = it }
+                weight >= 600 -> w600 ?: Typeface.createFromAsset(ctx.assets, "fonts/cairo_600.ttf").also { w600 = it }
+                else -> w400 ?: Typeface.createFromAsset(ctx.assets, "fonts/cairo_400.ttf").also { w400 = it }
+            }
+        } catch (t: Throwable) {
+            if (weight >= 700) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
         }
     }
 }
@@ -130,8 +134,9 @@ fun radii4(tl: Float, tr: Float, br: Float, bl: Float): FloatArray =
 fun radii4(r: Float): FloatArray = radii4(r, r, r, r)
 
 /**
- * Rounded rectangle with an optional border and CSS-style drop shadow, rendered once
- * into a bitmap so it composites on a hardware canvas (Paint#setShadowLayer is software only).
+ * Rounded rectangle with an optional border and CSS-style drop shadow.
+ * Uses a cached bitmap for modest sizes (so Paint#setShadowLayer composites on hardware canvas),
+ * and automatically falls back to direct vector drawing if allocation is too large or fails with OOM.
  */
 class RRDrawable(
     private val fill: Int,
@@ -146,56 +151,112 @@ class RRDrawable(
 
     private var cache: Bitmap? = null
     private var pad = 0f
+    private var fallbackMode = false
+    private val fallbackPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val fallbackPath = Path()
+    private val fallbackRect = RectF()
+    private val fallbackMatrix = Matrix()
 
     override fun onBoundsChange(bounds: Rect) {
+        cache?.let { if (!it.isRecycled) it.recycle() }
         cache = null
+        fallbackMode = false
     }
 
     override fun draw(canvas: Canvas) {
         val b = bounds
-        if (b.width() <= 0 || b.height() <= 0) return
+        val w = b.width()
+        val h = b.height()
+        if (w <= 0 || h <= 0) return
+
+        val estimatedPad = if (shadowBlur > 0f) shadowBlur * 1.7f + Math.abs(shadowDy) else 0f
+        val estPixels = (w.toLong() + (estimatedPad * 2f).toLong()) * (h.toLong() + (estimatedPad * 2f).toLong())
+        // Skip caching bitmaps larger than ~1.5M pixels (~6MB) to avoid OOM on tall sheets/bubbles
+        if (fallbackMode || estPixels > 1_500_000L) {
+            drawDirect(canvas, b)
+            return
+        }
+
         var bmp = cache
-        if (bmp == null) {
-            bmp = render(b.width(), b.height())
+        if (bmp == null || bmp.isRecycled) {
+            bmp = render(w, h)
+            if (bmp == null) {
+                fallbackMode = true
+                drawDirect(canvas, b)
+                return
+            }
             cache = bmp
         }
         canvas.drawBitmap(bmp, b.left - pad, b.top - pad, null)
     }
 
-    private fun render(w: Int, h: Int): Bitmap {
-        val radius = if (shadowBlur > 0f) (((shadowBlur / 2f) - 0.5f) / 0.57735f).coerceAtLeast(0.1f) else 0f
-        pad = if (shadowBlur > 0f) shadowBlur * 1.7f + Math.abs(shadowDy) else 0f
-        val bw = Math.max(1, (w + pad * 2f).toInt())
-        val bh = Math.max(1, (h + pad * 2f).toInt())
-        val bmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
-        val c = Canvas(bmp)
-        val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        if (shadowColor != 0) p.setShadowLayer(radius, 0f, shadowDy, shadowColor)
-        p.color = fill
-        val r = RectF(pad, pad, pad + w, pad + h)
-        val path = Path()
-        path.addRoundRect(r, radii, Path.Direction.CW)
+    private fun drawDirect(canvas: Canvas, b: Rect) {
+        val w = b.width()
+        val h = b.height()
+        fallbackRect.set(b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), b.bottom.toFloat())
+        fallbackPath.reset()
+        fallbackPath.addRoundRect(fallbackRect, radii, Path.Direction.CW)
+        fallbackPaint.reset()
+        fallbackPaint.isAntiAlias = true
+        fallbackPaint.color = fill
         val shader = shaderFor?.invoke(w, h)
         if (shader != null) {
-            val m = Matrix()
-            m.setTranslate(r.left, r.top)
-            shader.setLocalMatrix(m)
-            p.shader = shader
+            fallbackMatrix.setTranslate(fallbackRect.left, fallbackRect.top)
+            shader.setLocalMatrix(fallbackMatrix)
+            fallbackPaint.shader = shader
         }
-        c.drawPath(path, p)
+        canvas.drawPath(fallbackPath, fallbackPaint)
         if (borderColor != 0 && borderW > 0f) {
-            p.clearShadowLayer()
-            p.shader = null
-            p.style = Paint.Style.STROKE
-            p.strokeWidth = borderW
-            p.color = borderColor
+            fallbackPaint.shader = null
+            fallbackPaint.style = Paint.Style.STROKE
+            fallbackPaint.strokeWidth = borderW
+            fallbackPaint.color = borderColor
             val i = borderW / 2f
-            val r2 = RectF(r.left + i, r.top + i, r.right - i, r.bottom - i)
-            val p2 = Path()
-            p2.addRoundRect(r2, radii, Path.Direction.CW)
-            c.drawPath(p2, p)
+            fallbackRect.inset(i, i)
+            fallbackPath.reset()
+            fallbackPath.addRoundRect(fallbackRect, radii, Path.Direction.CW)
+            canvas.drawPath(fallbackPath, fallbackPaint)
         }
-        return bmp
+    }
+
+    private fun render(w: Int, h: Int): Bitmap? {
+        return try {
+            val radius = if (shadowBlur > 0f) (((shadowBlur / 2f) - 0.5f) / 0.57735f).coerceAtLeast(0.1f) else 0f
+            pad = if (shadowBlur > 0f) shadowBlur * 1.7f + Math.abs(shadowDy) else 0f
+            val bw = Math.max(1, (w + pad * 2f).toInt())
+            val bh = Math.max(1, (h + pad * 2f).toInt())
+            val bmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
+            val c = Canvas(bmp)
+            val p = Paint(Paint.ANTI_ALIAS_FLAG)
+            if (shadowColor != 0 && radius > 0f) p.setShadowLayer(radius, 0f, shadowDy, shadowColor)
+            p.color = fill
+            val r = RectF(pad, pad, pad + w, pad + h)
+            val path = Path()
+            path.addRoundRect(r, radii, Path.Direction.CW)
+            val shader = shaderFor?.invoke(w, h)
+            if (shader != null) {
+                val m = Matrix()
+                m.setTranslate(r.left, r.top)
+                shader.setLocalMatrix(m)
+                p.shader = shader
+            }
+            c.drawPath(path, p)
+            if (borderColor != 0 && borderW > 0f) {
+                p.clearShadowLayer()
+                p.shader = null
+                p.style = Paint.Style.STROKE
+                p.strokeWidth = borderW
+                p.color = borderColor
+                val i = borderW / 2f
+                val r2 = RectF(r.left + i, r.top + i, r.right - i, r.bottom - i)
+                val p2 = Path()
+                p2.addRoundRect(r2, radii, Path.Direction.CW)
+                c.drawPath(p2, p)
+            }
+            bmp
+        } catch (t: Throwable) {
+            null
+        }
     }
 
     override fun setAlpha(alpha: Int) {}
@@ -215,15 +276,22 @@ class VGradientDrawable(
     private val path = Path()
 
     override fun onBoundsChange(bounds: Rect) {
+        val h = bounds.height().toFloat()
+        if (bounds.width() <= 0 || h <= 0f) {
+            shader = null
+            return
+        }
         shader = LinearGradient(
-            0f, 0f, 0f, bounds.height().toFloat(),
+            0f, 0f, 0f, h,
             colors, stops, Shader.TileMode.CLAMP
         )
     }
 
     override fun draw(canvas: Canvas) {
+        val s = shader ?: return
         val b = bounds
-        paint.shader = shader
+        if (b.width() <= 0 || b.height() <= 0) return
+        paint.shader = s
         if (radii == null) {
             canvas.drawRect(b, paint)
         } else {
@@ -247,6 +315,10 @@ class AppBgDrawable : Drawable() {
     override fun onBoundsChange(bounds: Rect) {
         val w = bounds.width().toFloat()
         val h = bounds.height().toFloat()
+        if (w <= 0f || h <= 0f) {
+            shader = null
+            return
+        }
         val g = RadialGradient(
             0f, 0f, 1f,
             intArrayOf(C.BONE1, C.BONE2, C.BONE3),
@@ -261,7 +333,13 @@ class AppBgDrawable : Drawable() {
     }
 
     override fun draw(canvas: Canvas) {
-        paint.shader = shader
+        val s = shader ?: run {
+            paint.shader = null
+            paint.color = C.BONE2
+            canvas.drawRect(bounds, paint)
+            return
+        }
+        paint.shader = s
         canvas.drawRect(bounds, paint)
     }
 
@@ -278,6 +356,10 @@ class GlowDrawable : Drawable() {
 
     override fun onBoundsChange(bounds: Rect) {
         val r = Math.min(bounds.width(), bounds.height()) / 2f
+        if (r <= 0f) {
+            shader = null
+            return
+        }
         shader = RadialGradient(
             bounds.exactCenterX(), bounds.exactCenterY(), r,
             intArrayOf(
@@ -291,7 +373,8 @@ class GlowDrawable : Drawable() {
     }
 
     override fun draw(canvas: Canvas) {
-        paint.shader = shader
+        val s = shader ?: return
+        paint.shader = s
         canvas.drawRect(bounds, paint)
     }
 
@@ -314,9 +397,19 @@ class EllipseGlowDrawable(
     private var shader: Shader? = null
 
     override fun onBoundsChange(bounds: Rect) {
+        val w = bounds.width().toFloat()
+        val h = bounds.height().toFloat()
+        if (w <= 0f || h <= 0f) {
+            shader = null
+            return
+        }
         val cx = bounds.exactCenterX()
         val cy = bounds.exactCenterY()
-        val radius = Math.max(bounds.width(), bounds.height()) / 2f
+        val radius = Math.max(w, h) / 2f
+        if (radius <= 0f) {
+            shader = null
+            return
+        }
         val grad = RadialGradient(
             cx, cy, radius,
             intArrayOf(argb(a0, r, g, b), argb(a1, r, g, b), argb(0f, r, g, b)),
@@ -325,13 +418,14 @@ class EllipseGlowDrawable(
         )
         val m = Matrix()
         m.setTranslate(cx, cy)
-        m.preScale(bounds.width() / 2f / radius, bounds.height() / 2f / radius)
+        m.preScale(w / 2f / radius, h / 2f / radius)
         grad.setLocalMatrix(m)
         shader = grad
     }
 
     override fun draw(canvas: Canvas) {
-        paint.shader = shader
+        val s = shader ?: return
+        paint.shader = s
         canvas.drawRect(bounds, paint)
     }
 

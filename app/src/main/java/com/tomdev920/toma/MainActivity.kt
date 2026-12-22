@@ -11,9 +11,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
-import android.view.Gravity
 import android.view.View
-import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
@@ -42,7 +40,10 @@ class MainActivity : Activity() {
     private var kbState = false
     private var idleRunnable: Runnable? = null
     private var bandRunnable: Runnable? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var introOverlay: IntroOverlay? = null
     private var lastBandState = "sleepy"
+    private var showingCrashScreen = false
 
     private var snap: String? = null
     private var ask: String? = null
@@ -80,20 +81,18 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        DENSITY = resources.displayMetrics.density
+
         // Before anything touches the window: if the last launch died, show that trace instead.
         val trace = Crash.lastTrace(this)
         if (trace != null) {
+            showingCrashScreen = true
             showCrashScreen(trace)
             return
         }
-        DENSITY = resources.displayMetrics.density
+
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(C.SHEET3))
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        try {
-            edgeToEdge()
-        } catch (t: Throwable) {
-            Log.e(TAG, "edge-to-edge failed, keeping the default window", t)
-        }
 
         ask = intent?.getStringExtra("ask")
         snap = intent?.getStringExtra("snap")
@@ -120,6 +119,11 @@ class MainActivity : Activity() {
         chat.visibility = View.GONE
         off.visibility = View.GONE
         setContentView(root)
+        try {
+            edgeToEdge()
+        } catch (t: Throwable) {
+            Log.e(TAG, "edge-to-edge failed, keeping the default window", t)
+        }
 
         home.charView.setClip("sleepy")
         home.charView.startBob()
@@ -129,7 +133,8 @@ class MainActivity : Activity() {
         loadThread()
 
         root.viewTreeObserver.addOnGlobalLayoutListener {
-            val kb = root.height < resources.displayMetrics.heightPixels - dpi(120f)
+            if (isFinishing || isDestroyed) return@addOnGlobalLayoutListener
+            val kb = root.height > 0 && root.height < resources.displayMetrics.heightPixels - dpi(120f)
             if (kb != kbState) {
                 kbState = kb
                 chat.applyBandHeight(bandHeight(kb))
@@ -162,11 +167,14 @@ class MainActivity : Activity() {
             }
             insets
         }
+        root.requestApplyInsets()
 
         registerNetwork()
 
         if (snap == null && ask == null) {
-            home.post { startIntro() }
+            home.post {
+                if (!isFinishing && !isDestroyed) startIntro()
+            }
         }
 
         if (snap != null) applySnap(snap!!) else if (ask != null) {
@@ -175,16 +183,63 @@ class MainActivity : Activity() {
             homeState("sleepy")
             armIdle()
         }
-        if (dump) main.postDelayed({ dumpRects() }, 1200)
+        if (dump) main.postDelayed({ if (!isFinishing && !isDestroyed) dumpRects() }, 1200)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        if (showingCrashScreen) return
+        idleRunnable?.let { main.removeCallbacks(it) }
+        cancelBandTimer()
+        if (::home.isInitialized) home.charView.pause()
+        if (::chat.isInitialized) chat.charView.pause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (showingCrashScreen) return
+        if (::home.isInitialized && home.visibility == View.VISIBLE) home.charView.resume()
+        if (::chat.isInitialized && chat.visibility == View.VISIBLE) chat.charView.resume()
+    }
+
+    override fun onDestroy() {
+        main.removeCallbacksAndMessages(null)
+        introOverlay?.cancelQuietly()
+        introOverlay = null
+        unregisterNetwork()
+        if (::home.isInitialized) home.charView.release()
+        if (::chat.isInitialized) chat.charView.release()
+        super.onDestroy()
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        if (showingCrashScreen) {
+            super.onBackPressed()
+            return
+        }
+        if (introOverlay != null) {
+            introOverlay?.skip()
+            return
+        }
+        if (::off.isInitialized && off.visibility == View.VISIBLE) {
+            backFromOffline()
+            return
+        }
+        if (::chat.isInitialized && chat.visibility == View.VISIBLE) {
+            goHome()
+            return
+        }
+        super.onBackPressed()
     }
 
     private fun showCrashScreen(trace: String) {
         val scroll = android.widget.ScrollView(this)
         val tv = android.widget.TextView(this)
-        tv.text = "TOMA crashed last time:\n\n" + trace
-        tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, dp(9f))
+        tv.text = "TOMA crashed last time (long-press to retry):\n\n" + trace
+        tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, dp(10f))
         tv.setTextColor(0xFF101010.toInt())
-        tv.setPadding(dpi(12f), dpi(12f), dpi(12f), dpi(12f))
+        tv.setPadding(dpi(12f), dpi(28f), dpi(12f), dpi(12f))
         tv.setTextIsSelectable(true)
         scroll.addView(tv)
         scroll.setBackgroundColor(0xFFF7F3E8.toInt())
@@ -199,12 +254,19 @@ class MainActivity : Activity() {
     fun homeScreen(): HomeScreen = home
 
     private fun startIntro() {
+        if (introOverlay != null || !::root.isInitialized) return
         val intro = IntroOverlay(this)
+        introOverlay = intro
         val loc = IntArray(2)
         home.charView.getLocationInWindow(loc)
         intro.cyPx = loc[1] + home.charView.height / 2f
         root.addView(intro, FrameLayout.LayoutParams(-1, -1))
-        intro.start { root.removeView(intro) }
+        intro.start {
+            introOverlay = null
+            if (intro.parent === root) {
+                root.removeView(intro)
+            }
+        }
     }
 
     /** Edge to edge, real status bar kept, dark icons so they read on the cream. */
@@ -216,16 +278,22 @@ class MainActivity : Activity() {
             window.setDecorFitsSystemWindows(false)
             val bars = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
                 WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-            window.insetsController?.setSystemBarsAppearance(bars, bars)
+            val controller = window.peekDecorView()?.windowInsetsController ?: window.insetsController
+            controller?.setSystemBarsAppearance(bars, bars)
         } else {
             @Suppress("DEPRECATION")
-            window.decorView.systemUiVisibility = (
+            var flags = (
                 View.SYSTEM_UI_FLAG_LAYOUT_STABLE
                     or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
                     or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
                     or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
-                    or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
                 )
+            if (Build.VERSION.SDK_INT >= 26) {
+                @Suppress("DEPRECATION")
+                flags = flags or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+            }
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = flags
         }
     }
 
@@ -238,7 +306,7 @@ class MainActivity : Activity() {
     // ---------------------------------------------------------------- inputs
 
     private fun wireInputs() {
-        for ((input, isHome) in listOf(home.input to true, chat.input to false)) {
+        for ((input, _) in listOf(home.input to true, chat.input to false)) {
             input.setOnFocusChangeListener { _, has ->
                 if (has) focusIn() else focusOut()
             }
@@ -288,7 +356,9 @@ class MainActivity : Activity() {
             if (st == "wave" || st == "laugh") chat.charView.popIn()
         }
         if (hold > 0) {
-            bandRunnable = Runnable { bandState("sleepy") }
+            bandRunnable = Runnable {
+                if (!isFinishing && !isDestroyed) bandState("sleepy")
+            }
             main.postDelayed(bandRunnable!!, hold)
         }
     }
@@ -301,6 +371,7 @@ class MainActivity : Activity() {
     fun armIdle() {
         idleRunnable?.let { main.removeCallbacks(it) }
         idleRunnable = Runnable {
+            if (isFinishing || isDestroyed) return@Runnable
             if (busy) {
                 armIdle()
                 return@Runnable
@@ -396,6 +467,7 @@ class MainActivity : Activity() {
                 thread.add(Msg(o.optString("t"), o.optBoolean("m")))
             }
         } catch (e: Exception) {
+            Log.w(TAG, "loadThread failed", e)
         }
     }
 
@@ -408,6 +480,7 @@ class MainActivity : Activity() {
             }
             prefs().edit().putString("thread_v1", arr.toString()).apply()
         } catch (e: Exception) {
+            Log.w(TAG, "persist failed", e)
         }
     }
 
@@ -446,7 +519,9 @@ class MainActivity : Activity() {
 
         if (snap != null) {
             main.postDelayed({
-                finishReply(text, react, "أحسن حاجة: خمس ثواني، حركة واحدة واضحة، ونفس الوضع في الأول والآخر عشان يلف صح.")
+                if (!isFinishing && !isDestroyed) {
+                    finishReply(text, react, "أحسن حاجة: خمس ثواني، حركة واحدة واضحة، ونفس الوضع في الأول والآخر عشان يلف صح.")
+                }
             }, 250)
             return
         }
@@ -488,6 +563,7 @@ class MainActivity : Activity() {
                 Log.w(TAG, "gemini failed: ${e.javaClass.simpleName} ${e.message}")
             }
             main.post {
+                if (isFinishing || isDestroyed) return@post
                 if (ok) finishReply(text, react, reply) else finishFail(text)
             }
         }.start()
@@ -499,8 +575,7 @@ class MainActivity : Activity() {
         if (react != null && !inputFocused) bandState(react, 2400)
         else bandState(if (inputFocused) "wave" else "sleepy")
 
-        // The page's trigger: the model's own phrase, or the question being one of the four.
-        var shown = reply.replace(LINKS_MARK, "").trimEnd()
+        val shown = reply.replace(LINKS_MARK, "").trimEnd()
         val hasLinks = wantsLinks(original, reply)
         if (shown.isNotEmpty()) {
             chat.addBubble(shown, false, animate = snap == null)
@@ -544,27 +619,53 @@ class MainActivity : Activity() {
     // ---------------------------------------------------------------- network
 
     private fun isOnline(): Boolean {
-        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        val n = cm.activeNetwork ?: return false
-        val caps = cm.getNetworkCapabilities(n) ?: return false
-        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        return try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            val n = cm.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(n) ?: return false
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        } catch (e: Exception) {
+            false
+        }
     }
 
     private fun registerNetwork() {
         try {
             val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-            cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+            val cb = object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
-                    main.post { if (off.visibility == View.VISIBLE) backFromOffline() }
+                    main.post {
+                        if (!isFinishing && !isDestroyed && off.visibility == View.VISIBLE) backFromOffline()
+                    }
                 }
 
                 override fun onLost(network: Network) {
-                    main.post { if (!isOnline()) showOffline() }
+                    main.post {
+                        if (!isFinishing && !isDestroyed && !isOnline()) showOffline()
+                    }
                 }
-            })
+            }
+            networkCallback = cb
+            cm.registerDefaultNetworkCallback(cb)
         } catch (e: Exception) {
+            Log.w(TAG, "registerNetwork failed", e)
         }
-        if (!isOnline() && snap == null) main.postDelayed({ showOffline() }, 400)
+        if (!isOnline() && snap == null) {
+            main.postDelayed({
+                if (!isFinishing && !isDestroyed) showOffline()
+            }, 400)
+        }
+    }
+
+    private fun unregisterNetwork() {
+        val cb = networkCallback ?: return
+        networkCallback = null
+        try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            cm.unregisterNetworkCallback(cb)
+        } catch (e: Exception) {
+            // ignore
+        }
     }
 
     // ---------------------------------------------------------------- debug harness

@@ -2,13 +2,20 @@ package com.tomdev920.toma
 
 import android.animation.ValueAnimator
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.ImageDecoder
 import android.graphics.RectF
 import android.graphics.drawable.AnimatedImageDrawable
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
-import android.graphics.ImageDecoder
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
 import android.view.View
 import android.view.animation.AccelerateDecelerateInterpolator
+import java.util.concurrent.Executors
 import kotlin.math.cos
 
 /**
@@ -49,6 +56,13 @@ object Clips {
 /**
  * Draws the character (animated clip or still) exactly where the page puts it:
  * clips are fitted with the frame fractions, stills are bottom-centred at slot height * k.
+ *
+ * Crash & memory safety fixes:
+ * - Decodes large animated WebP clips (124–181 frames, 3–4 MB compressed) off the main thread
+ *   while showing the lightweight still WebP immediately.
+ * - Catches Throwable (including OutOfMemoryError) and gracefully falls back to the still image.
+ * - Supports API 24–27 via BitmapFactory fallback when ImageDecoder is unavailable.
+ * - Properly stops/cancels animators on detach to prevent leaks.
  */
 class CharView(context: Context) : View(context) {
 
@@ -56,17 +70,28 @@ class CharView(context: Context) : View(context) {
         private set
     private var isClip = true
     private var drawable: Drawable? = null
+    private var drawableIsClip = false
     private var bob = 0f
     private var bobAnim: ValueAnimator? = null
     private var pop = 1f
     private var popAnim: ValueAnimator? = null
     var freeze = false
 
+    @Volatile
+    private var loadGeneration = 0
+    private var wantBob = false
+
     /** When set, the slot is this wide (in dp) and centred in the view, so the figure can
      *  overflow its stage exactly like the page's unclipped <img> instead of being cut. */
     var slotWidthDp: Float = -1f
 
     private val tmpRect = RectF()
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    companion object {
+        private const val TAG = "TOMA_CHAR"
+        private val decodeExecutor = Executors.newSingleThreadExecutor()
+    }
 
     init {
         setWillNotDraw(false)
@@ -88,29 +113,104 @@ class CharView(context: Context) : View(context) {
 
     fun isClipState(): Boolean = isClip
 
-    private fun load() {
-        (drawable as? AnimatedImageDrawable)?.let { it.stop(); it.callback = null }
-        drawable = null
-        val path = if (isClip) "clips/$kind.webp" else "stills/$kind.webp"
-        try {
-            val src = ImageDecoder.createSource(context.assets, path)
-            val d = ImageDecoder.decodeDrawable(src)
-            if (d is AnimatedImageDrawable) {
-                d.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
-                d.callback = this
-                if (isClip) {
-                    d.start()
-                    if (freeze) d.stop()
+    private fun stopCurrentAnimated() {
+        if (Build.VERSION.SDK_INT >= 28) {
+            (drawable as? AnimatedImageDrawable)?.let {
+                try {
+                    it.stop()
+                    it.callback = null
+                } catch (t: Throwable) {
+                    // ignore
                 }
             }
-            drawable = d
-        } catch (e: Exception) {
-            drawable = null
         }
-        invalidate()
+    }
+
+    private fun decodeStill(k: String): Drawable? {
+        val path = "stills/$k.webp"
+        return try {
+            if (Build.VERSION.SDK_INT >= 28) {
+                val src = ImageDecoder.createSource(context.assets, path)
+                ImageDecoder.decodeDrawable(src)
+            } else {
+                context.assets.open(path).use { input ->
+                    val bmp = BitmapFactory.decodeStream(input)
+                    if (bmp != null) BitmapDrawable(resources, bmp) else null
+                }
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "still decode failed for $path: ${t.javaClass.simpleName}: ${t.message}")
+            null
+        }
+    }
+
+    private fun load() {
+        val targetKind = kind
+        val targetIsClip = isClip
+        val gen = ++loadGeneration
+
+        stopCurrentAnimated()
+
+        // Always show the lightweight still immediately so there is no blank frame or ANR.
+        val still = decodeStill(targetKind)
+        if (still != null) {
+            drawable = still
+            drawableIsClip = false
+            invalidate()
+        } else {
+            drawable = null
+            drawableIsClip = false
+            invalidate()
+        }
+
+        if (!targetIsClip || Build.VERSION.SDK_INT < 28) {
+            return
+        }
+
+        val clipPath = "clips/$targetKind.webp"
+        decodeExecutor.execute {
+            val decoded = try {
+                val src = ImageDecoder.createSource(context.assets, clipPath)
+                ImageDecoder.decodeDrawable(src)
+            } catch (t: Throwable) {
+                Log.w(TAG, "clip decode failed for $clipPath: ${t.javaClass.simpleName}: ${t.message}")
+                null
+            }
+
+            if (decoded == null) return@execute
+
+            mainHandler.post {
+                if (gen != loadGeneration) {
+                    if (decoded is AnimatedImageDrawable) {
+                        try {
+                            decoded.stop()
+                            decoded.callback = null
+                        } catch (_: Throwable) {}
+                    }
+                    return@post
+                }
+                stopCurrentAnimated()
+                if (decoded is AnimatedImageDrawable) {
+                    try {
+                        decoded.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
+                        decoded.callback = this
+                        if (isAttachedToWindow && !freeze) {
+                            decoded.start()
+                        }
+                    } catch (t: Throwable) {
+                        Log.w(TAG, "animated clip start failed: ${t.javaClass.simpleName}")
+                        return@post
+                    }
+                }
+                drawable = decoded
+                drawableIsClip = true
+                invalidate()
+            }
+        }
     }
 
     fun startBob() {
+        wantBob = true
         if (bobAnim != null) return
         bobAnim = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 6000
@@ -126,6 +226,7 @@ class CharView(context: Context) : View(context) {
     }
 
     fun stopBob() {
+        wantBob = false
         bobAnim?.cancel()
         bobAnim = null
         bob = 0f
@@ -149,7 +250,7 @@ class CharView(context: Context) : View(context) {
     private fun computeRect(w: Float, h: Float, d: Drawable): RectF {
         val slotW = if (slotWidthDp > 0f) dp(slotWidthDp) else w
         val slotLeft = (w - slotW) / 2f
-        if (isClip) {
+        if (drawableIsClip) {
             val m = Clips.META[kind] ?: return RectF(0f, 0f, 0f, 0f)
             val s = h / (m.frameH * m.h)
             val drawW = m.frameW * s
@@ -180,7 +281,7 @@ class CharView(context: Context) : View(context) {
         if (w <= 0f || h <= 0f) return
         val r = computeRect(w, h, d)
         tmpRect.set(r)
-        if (r.width() <= 0f) return
+        if (r.width() <= 0f || r.height() <= 0f) return
         val iw = d.intrinsicWidth.toFloat()
         val ih = d.intrinsicHeight.toFloat()
         if (iw <= 0f || ih <= 0f) return
@@ -204,19 +305,46 @@ class CharView(context: Context) : View(context) {
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        (drawable as? AnimatedImageDrawable)?.let { if (isClip && !freeze) it.start() }
+        resume()
+        if (wantBob && bobAnim == null) startBob()
     }
 
     override fun onDetachedFromWindow() {
-        (drawable as? AnimatedImageDrawable)?.stop()
+        pause()
+        bobAnim?.cancel()
+        bobAnim = null
+        popAnim?.cancel()
+        popAnim = null
         super.onDetachedFromWindow()
     }
 
     fun pause() {
-        (drawable as? AnimatedImageDrawable)?.stop()
+        if (Build.VERSION.SDK_INT >= 28) {
+            (drawable as? AnimatedImageDrawable)?.let {
+                try {
+                    it.stop()
+                } catch (_: Throwable) {}
+            }
+        }
     }
 
     fun resume() {
-        if (isClip && !freeze) (drawable as? AnimatedImageDrawable)?.start()
+        if (Build.VERSION.SDK_INT >= 28 && drawableIsClip && !freeze) {
+            (drawable as? AnimatedImageDrawable)?.let {
+                try {
+                    it.start()
+                } catch (_: Throwable) {}
+            }
+        }
+    }
+
+    fun release() {
+        loadGeneration++
+        stopCurrentAnimated()
+        bobAnim?.cancel()
+        bobAnim = null
+        popAnim?.cancel()
+        popAnim = null
+        drawable = null
     }
 }

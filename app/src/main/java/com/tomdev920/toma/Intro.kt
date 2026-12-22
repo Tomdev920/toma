@@ -1,5 +1,7 @@
 package com.tomdev920.toma
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
@@ -26,6 +28,7 @@ class IntroOverlay(private val act: MainActivity) : FrameLayout(act) {
     private val glow = GlowView(act)
     private var anim: ValueAnimator? = null
     private var done: (() -> Unit)? = null
+    private var finished = false
 
     var cyPx = 0f
         set(value) {
@@ -74,6 +77,7 @@ class IntroOverlay(private val act: MainActivity) : FrameLayout(act) {
 
     fun start(onDone: () -> Unit) {
         done = onDone
+        finished = false
         val home = act.homeScreen()
         home.markView.clipBounds = Rect(0, 0, 0, home.markView.height)
         home.copyView.alpha = 0f
@@ -84,6 +88,11 @@ class IntroOverlay(private val act: MainActivity) : FrameLayout(act) {
             duration = T.END.toLong()
             interpolator = LinearInterpolator()
             addUpdateListener { render(it.animatedValue as Float) }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    finish()
+                }
+            })
             start()
         }
     }
@@ -93,7 +102,15 @@ class IntroOverlay(private val act: MainActivity) : FrameLayout(act) {
         finish()
     }
 
+    fun cancelQuietly() {
+        finished = true
+        done = null
+        anim?.cancel()
+        anim = null
+    }
+
     private fun render(t: Float) {
+        if (finished) return
         val L = lampOn(t)
         val home = act.homeScreen()
 
@@ -122,7 +139,8 @@ class IntroOverlay(private val act: MainActivity) : FrameLayout(act) {
     }
 
     private fun finish() {
-        render(T.END)
+        if (finished) return
+        finished = true
         val home = act.homeScreen()
         home.markView.clipBounds = null
         home.copyView.alpha = 1f
@@ -136,6 +154,11 @@ class IntroOverlay(private val act: MainActivity) : FrameLayout(act) {
         cb?.invoke()
     }
 
+    override fun onDetachedFromWindow() {
+        cancelQuietly()
+        super.onDetachedFromWindow()
+    }
+
     /** the night veil: a vertical gradient with a growing hole punched around the character */
     private class VeilView(ctx: Context) : View(ctx) {
         var cyPx = 0f
@@ -144,6 +167,8 @@ class IntroOverlay(private val act: MainActivity) : FrameLayout(act) {
         private val p = Paint(Paint.ANTI_ALIAS_FLAG)
         private val mask = Paint(Paint.ANTI_ALIAS_FLAG)
         private val xfer = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+        private var cachedBgH = -1f
+        private var bgShader: LinearGradient? = null
 
         init {
             setWillNotDraw(false)
@@ -153,13 +178,17 @@ class IntroOverlay(private val act: MainActivity) : FrameLayout(act) {
             val w = width.toFloat()
             val h = height.toFloat()
             if (w <= 0f || h <= 0f) return
+            if (bgShader == null || cachedBgH != h) {
+                cachedBgH = h
+                bgShader = LinearGradient(
+                    0f, 0f, 0f, h,
+                    intArrayOf(0xD10B0C08.toInt(), 0xCF111309.toInt(), 0xDB15170F.toInt()),
+                    floatArrayOf(0f, 0.55f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+            }
             val layer = canvas.saveLayer(0f, 0f, w, h, null)
-            p.shader = LinearGradient(
-                0f, 0f, 0f, h,
-                intArrayOf(0xD10B0C08.toInt(), 0xCF111309.toInt(), 0xDB15170F.toInt()),
-                floatArrayOf(0f, 0.55f, 1f),
-                Shader.TileMode.CLAMP
-            )
+            p.shader = bgShader
             canvas.drawRect(0f, 0f, w, h, p)
 
             val rad = Math.max(1f, rPx + 1f)
@@ -183,6 +212,9 @@ class IntroOverlay(private val act: MainActivity) : FrameLayout(act) {
         var alphaValue = 0f
         var scaleValue = 0.5f
         private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        private var cachedW = -1f
+        private var cachedH = -1f
+        private var gradShader: RadialGradient? = null
 
         init {
             setWillNotDraw(false)
@@ -193,14 +225,20 @@ class IntroOverlay(private val act: MainActivity) : FrameLayout(act) {
             val h = height.toFloat()
             if (w <= 0f || h <= 0f) return
             val rad = Math.max(w, h) / 2f
-            p.shader = RadialGradient(
-                w / 2f, h / 2f, rad,
-                intArrayOf(
-                    0x4DFFFCF4, 0x33F8F7EA, 0x1CE8EDDC, 0x0ADFE7D5, 0x00DFE7D5
-                ),
-                floatArrayOf(0f, 0.24f, 0.44f, 0.62f, 0.80f),
-                Shader.TileMode.CLAMP
-            )
+            if (rad <= 0f) return
+            if (gradShader == null || cachedW != w || cachedH != h) {
+                cachedW = w
+                cachedH = h
+                gradShader = RadialGradient(
+                    w / 2f, h / 2f, rad,
+                    intArrayOf(
+                        0x4DFFFCF4, 0x33F8F7EA, 0x1CE8EDDC, 0x0ADFE7D5, 0x00DFE7D5
+                    ),
+                    floatArrayOf(0f, 0.24f, 0.44f, 0.62f, 0.80f),
+                    Shader.TileMode.CLAMP
+                )
+            }
+            p.shader = gradShader
             p.alpha = (alphaValue.coerceIn(0f, 1f) * 255).toInt()
             canvas.save()
             canvas.scale(scaleValue, scaleValue, w / 2f, h / 2f)

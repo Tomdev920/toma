@@ -16,12 +16,13 @@ object Crash {
     const val FILE = "crash.txt"
 
     fun install(ctx: Context) {
+        val appCtx = ctx.applicationContext
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             try {
                 val sw = StringWriter()
                 error.printStackTrace(PrintWriter(sw))
-                File(ctx.filesDir, FILE).writeText(sw.toString())
+                File(appCtx.filesDir, FILE).writeText(sw.toString())
                 Log.e("TOMA_CRASH", sw.toString())
             } catch (t: Throwable) {
                 Log.e("TOMA_CRASH", "could not write the crash file", t)
@@ -43,6 +44,7 @@ object Crash {
         try {
             File(ctx.filesDir, FILE).delete()
         } catch (t: Throwable) {
+            // ignore
         }
     }
 }

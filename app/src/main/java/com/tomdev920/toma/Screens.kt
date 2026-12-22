@@ -1,16 +1,17 @@
 package com.tomdev920.toma
 
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.drawable.BitmapDrawable
 import android.text.InputType
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.view.MotionEvent
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -85,13 +86,10 @@ fun statusRow(ctx: Context, textColor: Int, batColor: Int): FrameLayout {
 fun homeIndicator(ctx: Context): FrameLayout {
     val wrap = FrameLayout(ctx)
     val pill = View(ctx)
-    val p = android.graphics.drawable.ColorDrawable(C.HOME_IND)
-    pill.background = p
+    pill.background = RRDrawable(C.HOME_IND, radii4(dp(2f)))
     wrap.addView(pill, FrameLayout.LayoutParams(dpi(112f), dpi(4f), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
         topMargin = dpi(8f)
     })
-    // rounded 2px
-    pill.background = RRDrawable(C.HOME_IND, radii4(dp(2f)))
     return wrap
 }
 
@@ -123,7 +121,6 @@ class TypingDotsView(ctx: Context) : View(ctx) {
         p.color = C.DOT_IDLE
         for (i in 0 until 3) {
             val phase = (t - i * 0.15f + 1f) % 1f
-            // keyframes: 0%,60%,100% opacity .35 y 0 ; 30% opacity 1 y -2px
             val k = if (phase < 0.3f) phase / 0.3f else if (phase < 0.6f) 1f - (phase - 0.3f) / 0.3f else 0f
             val alpha = (0.35f + 0.65f * k)
             val dy = -dp(2f) * k
@@ -136,6 +133,7 @@ class TypingDotsView(ctx: Context) : View(ctx) {
 
     override fun onDetachedFromWindow() {
         anim?.cancel()
+        anim = null
         super.onDetachedFromWindow()
     }
 }
@@ -231,9 +229,6 @@ fun bubbleRow(ctx: Context, child: View, mine: Boolean): LinearLayout {
     val row = LinearLayout(ctx)
     row.orientation = LinearLayout.HORIZONTAL
     row.gravity = if (mine) Gravity.END else Gravity.START
-    val p = LinearLayout.LayoutParams(-2, -2)
-    p.width = 0
-    p.weight = 0f
     row.addView(child, LinearLayout.LayoutParams(-2, -2))
     return row
 }
@@ -443,7 +438,7 @@ class ChatScreen(private val act: MainActivity) : LinearLayout(act) {
             bottomMargin = dpi(2f)
         })
         bandSlot.addView(charView, FrameLayout.LayoutParams(-1, -1))
-        band.addView(bandSlot, FrameLayout.LayoutParams(-1, dpi(252f + 34f - 76f), Gravity.BOTTOM).apply {
+        band.addView(bandSlot, FrameLayout.LayoutParams(-1, dpi(252f - 76f), Gravity.BOTTOM).apply {
             bottomMargin = dpi(14f)
         })
 
@@ -473,21 +468,16 @@ class ChatScreen(private val act: MainActivity) : LinearLayout(act) {
         whoRow.setPadding(dpi(18f), 0, dpi(18f), 0)
         band.addView(whoRow, FrameLayout.LayoutParams(-1, dpi(44f), Gravity.TOP))
 
-        addView(band, lp(-1, dpi(252f + 34f)).apply { topMargin = -dpi(34f) })
+        addView(band, lp(-1, dpi(252f)))
 
-        // .sheet
+        // .sheet — use VGradientDrawable directly so we never allocate a huge full-screen shadow Bitmap
         val sheet = LinearLayout(act)
         sheet.orientation = VERTICAL
-        sheet.background = RRDrawable(
-            C.SHEET1, radii4(dp(24f), dp(24f), 0f, 0f), 0, 0f, C.SHEET_SHADOW, dp(26f), -dp(12f)
-        ) { w, h ->
-            android.graphics.LinearGradient(
-                0f, 0f, 0f, h.toFloat(),
-                intArrayOf(C.SHEET1, C.SHEET2, C.SHEET3),
-                floatArrayOf(0f, 0.58f, 1f),
-                android.graphics.Shader.TileMode.CLAMP
-            )
-        }
+        sheet.background = VGradientDrawable(
+            intArrayOf(C.SHEET1, C.SHEET2, C.SHEET3),
+            floatArrayOf(0f, 0.58f, 1f),
+            radii4(dp(24f), dp(24f), 0f, 0f)
+        )
 
         threadInner.orientation = VERTICAL
         threadInner.gravity = Gravity.BOTTOM
@@ -504,16 +494,23 @@ class ChatScreen(private val act: MainActivity) : LinearLayout(act) {
         addView(sheet, lp(-1, 0, 1f).apply { topMargin = -dpi(14f) })
     }
 
+    /** Fix: add topInset ONLY ONCE (previously added topInset both in dp and again in px!). */
     fun applyBandHeight(h: Float) {
         if (Math.abs(h - bandHeightDp) < 0.01f && bandApplied) return
         bandHeightDp = h
         bandApplied = true
-        val total = h + topInset / DENSITY
-        (band.layoutParams as LinearLayout.LayoutParams).height = topInset + dpi(total)
-        band.requestLayout()
+        val bandLp = band.layoutParams as LinearLayout.LayoutParams
+        val desiredBandH = topInset + dpi(h)
+        if (bandLp.height != desiredBandH) {
+            bandLp.height = desiredBandH
+            band.requestLayout()
+        }
         val slotLp = bandSlot.layoutParams as FrameLayout.LayoutParams
-        slotLp.height = topInset + dpi(total - 76f)
-        bandSlot.requestLayout()
+        val desiredSlotH = Math.max(0, dpi(h - 76f))
+        if (slotLp.height != desiredSlotH) {
+            slotLp.height = desiredSlotH
+            bandSlot.requestLayout()
+        }
     }
 
     /** The band runs edge to edge behind the real status bar; its content starts below it. */
@@ -645,8 +642,12 @@ class OfflineScreen(private val act: MainActivity) : LinearLayout(act) {
         art.adjustViewBounds = true
         art.scaleType = ImageView.ScaleType.FIT_XY
         try {
-            art.setImageDrawable(android.graphics.drawable.BitmapDrawable(resources, android.graphics.BitmapFactory.decodeStream(act.assets.open("offline_art.png"))))
-        } catch (e: Exception) {
+            act.assets.open("offline_art.png").use { stream ->
+                val bmp = BitmapFactory.decodeStream(stream)
+                if (bmp != null) art.setImageDrawable(BitmapDrawable(resources, bmp))
+            }
+        } catch (t: Throwable) {
+            // ignore missing or OOM artwork gracefully
         }
         addView(art, lp(-1, -2))
 
