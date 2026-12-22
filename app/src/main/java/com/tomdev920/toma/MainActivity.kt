@@ -59,6 +59,7 @@ class MainActivity : Activity() {
     private var chatPill: View? = null
     private var unreadBadge: TextView? = null
     private var unread = 0
+    private val pending = ArrayDeque<String>()
 
     private var snap: String? = null
     private var ask: String? = null
@@ -692,6 +693,17 @@ class MainActivity : Activity() {
         }
     }
 
+    /** Long-press حذف: drop the turn from the saved thread too, or it comes back on reload. */
+    fun deleteTurn(text: String, mine: Boolean) {
+        for (i in thread.indices.reversed()) {
+            if (thread[i].m == mine && thread[i].t == text) {
+                thread.removeAt(i)
+                break
+            }
+        }
+        persist()
+    }
+
     private fun persist() {
         try {
             val arr = JSONArray()
@@ -750,7 +762,20 @@ class MainActivity : Activity() {
             persist()
             remember(text)
         }
+        if (busy) {
+            // he types fast: hold the message and answer it when this turn is done
+            pending.addLast(text)
+            Log.i("TOMA_QUEUE", "queued, waiting turns=" + pending.size)
+            return
+        }
         respond(text)
+    }
+
+    private fun drainQueue() {
+        if (busy) return
+        val next = pending.removeFirstOrNull() ?: return
+        Log.i("TOMA_QUEUE", "sending the queued message, left=" + pending.size)
+        respond(next)
     }
 
     private fun respond(text: String) {
@@ -994,6 +1019,7 @@ class MainActivity : Activity() {
             updateChatPill()
         }
         busy = false
+        main.postDelayed({ drainQueue() }, 350)
         armIdle()
     }
 
@@ -1014,6 +1040,7 @@ class MainActivity : Activity() {
         chat.setPresenceTyping(false)
         chat.removeTypingRow()
         busy = false
+        main.postDelayed({ drainQueue() }, 350)
         if (!isOnline()) {
             showOffline()
             return

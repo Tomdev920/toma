@@ -581,7 +581,10 @@ class ChatScreen(private val act: MainActivity) : LinearLayout(act) {
                         // nothing to do about the clipboard failing
                     }
                 } else {
-                    (v.parent as? View)?.visibility = View.GONE
+                    // really remove it: the row from the screen, the turn from the saved thread
+                    val row = v.parent as? android.view.ViewGroup
+                    (row?.parent as? android.view.ViewGroup)?.removeView(row)
+                    act.deleteTurn(text, mine)
                 }
             }
             .show()
@@ -863,7 +866,8 @@ class ChatScreen(private val act: MainActivity) : LinearLayout(act) {
         row.layoutParams = LinearLayout.LayoutParams(-1, -2)
         retry.setOnClickListener {
             threadInner.removeView(row)
-            act.sendMessage(original)
+            // the message is already in the thread: ask again, do not add it twice
+            act.sendMessage(original, addBubble = false)
         }
         addBubbleView(row)
     }
