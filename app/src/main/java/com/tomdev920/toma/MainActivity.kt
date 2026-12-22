@@ -71,6 +71,9 @@ class MainActivity : Activity() {
         private const val TAG = "TOMA"
         private const val RECT_TAG = "TOMA_RECT"
         private const val API = "https://tom-chat-gemini.tom-salawat.workers.dev"
+        // The Worker's gate. Baked into the APK, so it stops someone curling the URL,
+        // not a determined attacker. Never logged, never shown.
+        private const val APP_KEY = "7yxii8uMBsw_ZZPR17Sxpzv9R8eWvZNbeeAGD38yxrU"
         private const val IDLE_MS = 1500L
         private const val UA =
             "Mozilla/5.0 (Linux; Android 14; Pixel 6) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
@@ -826,6 +829,7 @@ class MainActivity : Activity() {
                 conn.setRequestProperty("Content-Type", "application/json")
                 conn.setRequestProperty("User-Agent", UA)
                 conn.setRequestProperty("Accept", "application/json")
+                conn.setRequestProperty("x-toma-key", APP_KEY)
                 conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
                 val code = conn.responseCode
                 if (code in 200..299) {
@@ -869,6 +873,9 @@ class MainActivity : Activity() {
                     ok = reply.isNotEmpty() || picture != null
                     Log.i(TAG, "gemini http=$code len=${reply.length} img=" + (picture != null))
                     Log.i("TOMA_REPLY", reply)
+                } else if (code == 401) {
+                    Log.w(TAG, "gemini http=401 unauthorized")
+                    reply = "مش قادر أوصل لتوما دلوقتي، جرّب تاني بعد شوية."
                 } else {
                     Log.w(TAG, "gemini http=$code")
                 }
@@ -888,8 +895,7 @@ class MainActivity : Activity() {
             if (wantsPicture(text) && picture == null) {
                 Log.i("TOMA_PIC", "picture turn ended with no image, image_error=" + imageError)
                 val low = imageError.lowercase()
-                val outOfQuota = low.contains("4006") || low.contains("quota") ||
-                    low.contains("exhaust") || imageError.contains("رصيد")
+                val outOfQuota = low.contains("image_quota") || low.contains("quota")
                 reply = if (outOfQuota) "رصيد الصور خلص النهاردة، هيرجع بعد ٢ الفجر."
                 else "مقدرتش أرسم الصورة دلوقتي، جرّب تاني بعد شوية."
                 Log.i("TOMA_PIC", "picture failure shown=" + (if (outOfQuota) "quota" else "generic"))
