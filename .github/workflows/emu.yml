@@ -58,7 +58,13 @@ jobs:
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
           echo "=== sdk $(adb shell getprop ro.build.version.sdk | tr -d '\r')"
-          curl -sS -o /tmp/rel.apk "https://github.com/Tomdev920/toma/releases/download/apk-latest/app-release.apk"
+          for attempt in 1 2 3 4 5; do
+            curl -sSL -o /tmp/rel.apk "https://github.com/Tomdev920/toma/releases/download/apk-latest/app-release.apk" || true
+            sz=$(stat -c%s /tmp/rel.apk 2>/dev/null || echo 0)
+            echo "attempt $attempt: $sz bytes"
+            if [ "$sz" -gt 5000000 ]; then break; fi
+            sleep 15
+          done
           ls -l /tmp/rel.apk
           adb wait-for-device
           sleep 8
@@ -67,7 +73,7 @@ jobs:
           adb logcat -c || true
 
           # 1. a first message that contains two durable facts
-          adb shell am start -n com.tomdev920.toma/.MainActivity --es ask "اسمي تامر وببني تطبيق اسمه توما" || true
+          adb shell 'am start -n com.tomdev920.toma/.MainActivity --es ask "اسمي تامر وببني تطبيق اسمه توما"' || true
           sleep 16
           adb exec-out screencap -p > out/1-first.png || true
           adb logcat -d -s TOMA_MEM TOMA_FACTS TOMA -v time > out/log-1.txt || true
@@ -77,7 +83,7 @@ jobs:
           adb shell am force-stop com.tomdev920.toma
           sleep 3
           adb shell "ps -A | grep toma" || echo "process gone"
-          adb shell am start -n com.tomdev920.toma/.MainActivity || true
+          adb shell 'am start -n com.tomdev920.toma/.MainActivity' || true
           sleep 10
           adb exec-out screencap -p > out/2-relaunch-home.png || true
 
@@ -87,18 +93,18 @@ jobs:
           adb exec-out screencap -p > out/3-chat-restored.png || true
 
           # 4. ask something that only works if it remembers
-          adb shell am start -n com.tomdev920.toma/.MainActivity --es ask "فاكر اسمي؟" || true
+          adb shell 'am start -n com.tomdev920.toma/.MainActivity --es ask "فاكر اسمي؟"' || true
           sleep 16
           adb exec-out screencap -p > out/4-recall.png || true
           adb logcat -d -s TOMA_MEM TOMA_FACTS TOMA -v time > out/log-2.txt || true
           adb logcat -d -b all -v time > /tmp/logcat-all.txt || true
           adb logcat -d -b crash -v time > out/crash.txt || true
           adb shell dumpsys meminfo com.tomdev920.toma > out/meminfo-2.txt || true
-          adb shell am start -n com.tomdev920.toma/.MainActivity --es snap alarm || true
+          adb shell 'am start -n com.tomdev920.toma/.MainActivity --es snap alarm' || true
           sleep 6
           adb exec-out screencap -p > out/5-alarm.png || true
           adb logcat -c || true
-          adb shell am start -n com.tomdev920.toma/.MainActivity --es snap alarm-set || true
+          adb shell 'am start -n com.tomdev920.toma/.MainActivity --es snap alarm-set' || true
           sleep 8
           adb exec-out screencap -p > out/6-alarm-set.png || true
           adb logcat -d -s TOMA_ALARM -v time > out/alarm.txt || true
