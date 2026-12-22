@@ -315,8 +315,6 @@ class HomeScreen(private val act: MainActivity) : LinearLayout(act) {
         markView = mark
         top.addView(mark, FrameLayout.LayoutParams(-2, -2, Gravity.START or Gravity.CENTER_VERTICAL))
         val menu = roundButton(act, C.CHIP_BG, C.LINE, 1f, menuIcon(act))
-        menu.setOnClickListener { act.openSettings() }
-        pressScale(menu)
         top.addView(menu, FrameLayout.LayoutParams(dpi(30f), dpi(30f), Gravity.END or Gravity.CENTER_VERTICAL))
         top.setPadding(dpi(24f), 0, dpi(24f), 0)
         addView(top, lp(-1, dpi(44f)))
@@ -675,100 +673,5 @@ class OfflineScreen(private val act: MainActivity) : LinearLayout(act) {
         sheet.addView(pill, LinearLayout.LayoutParams(dpi(200f), dpi(48f)).apply { topMargin = dpi(26f) })
 
         addView(sheet, lp(-1, 0, 1f))
-    }
-}
-
-/** The prompt, editable. Same cream, same Cairo, same header as the rest of the app. */
-class SettingsScreen(private val act: MainActivity) : LinearLayout(act) {
-
-    val field = EditText(act)
-
-    init {
-        orientation = VERTICAL
-        background = AppBgDrawable()
-
-        val top = FrameLayout(act)
-        top.setPadding(dpi(20f), dpi(10f), dpi(20f), dpi(4f))
-        val title = TextView(act).apply {
-            text = "الإعدادات"
-            cssText(15.5f, 800, C.INK)
-        }
-        top.addView(title, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
-        val back = roundButton(act, C.CHIP_BG, C.LINE, 1f, backIcon(act))
-        back.setOnClickListener { act.closeSettings() }
-        pressScale(back)
-        top.addView(back, FrameLayout.LayoutParams(dpi(30f), dpi(30f), Gravity.START or Gravity.CENTER_VERTICAL))
-        addView(top, lp(-1, dpi(56f)))
-
-        val label = TextView(act).apply {
-            text = "برومبت توما"
-            cssText(11f, 700, C.FAINT)
-        }
-        addView(label, LinearLayout.LayoutParams(-2, -2).apply {
-            leftMargin = dpi(24f); rightMargin = dpi(24f); bottomMargin = dpi(6f)
-        })
-
-        field.setTextColor(C.INK)
-        field.setHintTextColor(C.FAINT)
-        field.hint = "اكتب شخصية توما هنا…"
-        field.cssText(11.5f, 400, C.INK, lineHeight = 1.7f)
-        field.gravity = Gravity.TOP or Gravity.START
-        field.textDirection = View.TEXT_DIRECTION_RTL
-        field.inputType = android.text.InputType.TYPE_CLASS_TEXT or
-            android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
-        field.isSingleLine = false
-        field.setPadding(dpi(12f), dpi(10f), dpi(12f), dpi(10f))
-        field.background = RRDrawable(
-            C.SURFACE, radii4(dp(18f)), C.FIELD_BORDER, dp(1f), C.FIELD_SHADOW, dp(18f), dp(6f)
-        )
-
-        val scroll = ScrollView(act)
-        scroll.isFillViewport = true
-        scroll.addView(field, android.widget.FrameLayout.LayoutParams(-1, -1))
-        addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f).apply {
-            leftMargin = dpi(20f); rightMargin = dpi(20f)
-        })
-
-        val note = TextView(act).apply {
-            text = "ده اللي بيتبعت مع كل رسالة. الذاكرة بتتضاف بعده لوحدها."
-            cssText(9.5f, 400, C.FAINT, lineHeight = 1.6f)
-            gravity = Gravity.CENTER
-        }
-        addView(note, LinearLayout.LayoutParams(-1, -2).apply {
-            leftMargin = dpi(24f); rightMargin = dpi(24f); topMargin = dpi(8f)
-        })
-
-        val row = LinearLayout(act)
-        row.orientation = HORIZONTAL
-        row.gravity = Gravity.CENTER
-
-        val reset = TextView(act).apply {
-            text = "رجّع الأصلي"
-            cssText(12.5f, 700, C.INK)
-            gravity = Gravity.CENTER
-            background = RRDrawable(C.CHIP_BG, radii4(dp(23f)), C.LINE, dp(1f))
-        }
-        reset.setOnClickListener { act.confirmResetPrompt() }
-        pressScale(reset)
-        row.addView(reset, LinearLayout.LayoutParams(dpi(140f), dpi(46f)))
-
-        val save = TextView(act).apply {
-            text = "احفظ"
-            cssText(12.5f, 700, 0xFFFFFFFF.toInt())
-            gravity = Gravity.CENTER
-            background = RRDrawable(C.OLIVE, radii4(dp(23f)))
-        }
-        save.setOnClickListener { act.savePrompt(field.text.toString()) }
-        pressScale(save)
-        row.addView(save, LinearLayout.LayoutParams(dpi(110f), dpi(46f)).apply { leftMargin = dpi(10f) })
-
-        addView(row, LinearLayout.LayoutParams(-1, -2).apply {
-            topMargin = dpi(12f); bottomMargin = dpi(20f)
-        })
-    }
-
-    fun show(text: String) {
-        field.setText(text)
-        field.setSelection(0)
     }
 }
