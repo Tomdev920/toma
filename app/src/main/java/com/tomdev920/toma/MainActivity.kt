@@ -59,6 +59,7 @@ class MainActivity : Activity() {
     private var chatPill: View? = null
     private var unreadBadge: TextView? = null
     private var unread = 0
+    private var renderedTurns = -1
     private val pending = ArrayDeque<String>()
 
     private var snap: String? = null
@@ -750,6 +751,7 @@ class MainActivity : Activity() {
     }
 
     private fun persist() {
+        renderedTurns = thread.size
         try {
             val arr = JSONArray()
             val from = Math.max(0, thread.size - 60)
@@ -765,8 +767,15 @@ class MainActivity : Activity() {
     }
 
     private fun restoreThread() {
+        // The bubbles are already in the view tree unless something was drawn from storage.
+        // Rebuilding 60 turns of views every time he taps into the chat is what made it stutter.
+        if (snap == null && renderedTurns == thread.size && chat.threadChildCount() > 0) {
+            chat.scrollDown()
+            return
+        }
         chat.clearThread()
         if (snap != null) return
+        renderedTurns = thread.size
         for (m in thread) {
             val name = m.p
             var drawn = false

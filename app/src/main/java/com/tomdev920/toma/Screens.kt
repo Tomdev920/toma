@@ -881,6 +881,8 @@ class ChatScreen(private val act: MainActivity) : LinearLayout(act) {
         threadInner.removeAllViews()
     }
 
+    fun threadChildCount(): Int = threadInner.childCount
+
     fun scrollDown() {
         threadScroll.post { threadScroll.fullScroll(View.FOCUS_DOWN) }
     }
