@@ -10,6 +10,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.MotionEvent
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -263,6 +264,59 @@ fun bubbleRow(ctx: Context, child: View, mine: Boolean): LinearLayout {
     p.weight = 0f
     row.addView(child, LinearLayout.LayoutParams(-2, -2))
     return row
+}
+
+/** Doyouni's linksCard(), carried over: three pills, same sizes, colours and icons. */
+fun pressScale(v: View, scale: Float = 0.97f) {
+    v.setOnTouchListener { view, e ->
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> view.animate().scaleX(scale).scaleY(scale).setDuration(90).start()
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> view.animate().scaleX(1f).scaleY(1f).setDuration(130).start()
+        }
+        false
+    }
+}
+
+private class LinkItem(val label: String, val url: String, val bg: Int, val icon: Int)
+
+fun linksCard(ctx: Context, onOpen: (String) -> Unit): LinearLayout {
+    val box = LinearLayout(ctx)
+    box.orientation = LinearLayout.VERTICAL
+    val items = listOf(
+        LinkItem("البورتفوليو", "https://tamer.is-a-good.dev/", 0xFF3D5A78.toInt(), R.drawable.ic_globe),
+        LinkItem("جيتهاب", "https://github.com/Tomdev920", 0xFF1F2933.toInt(), R.drawable.ic_github),
+        LinkItem("صفحة التطبيقات", "https://tomdev920.github.io/tamer-apps/", 0xFF6B7F94.toInt(), R.drawable.ic_apps)
+    )
+    items.forEachIndexed { idx, item ->
+        val pill = LinearLayout(ctx)
+        pill.orientation = LinearLayout.HORIZONTAL
+        pill.gravity = Gravity.CENTER_VERTICAL
+        pill.setPadding(dpi(12f), 0, dpi(12f), 0)
+        pill.background = RRDrawable(item.bg, radii4(dp(17.6f)), 0, 0f, 0x241F2933, dp(4f), 0f)
+
+        val icon = ImageView(ctx)
+        icon.setImageResource(item.icon)
+        icon.setColorFilter(C.SURFACE)
+        pill.addView(icon, LinearLayout.LayoutParams(dpi(16f), dpi(16f)).apply { marginEnd = dpi(8.8f) })
+
+        val label = TextView(ctx)
+        label.text = item.label
+        label.cssText(11.8f, 600, C.SURFACE)
+        label.textDirection = View.TEXT_DIRECTION_RTL
+        pill.addView(label, LinearLayout.LayoutParams(0, -2, 1f))
+
+        val arrow = TextView(ctx)
+        arrow.text = "↗"
+        arrow.cssText(12.5f, 700, 0xCCFFFFFF.toInt())
+        pill.addView(arrow, LinearLayout.LayoutParams(-2, -2))
+
+        pill.setOnClickListener { onOpen(item.url) }
+        pressScale(pill, 0.97f)
+        box.addView(pill, LinearLayout.LayoutParams(-1, dpi(35.2f)).apply {
+            bottomMargin = if (idx < items.lastIndex) dpi(6.4f) else 0
+        })
+    }
+    return box
 }
 
 /** Home screen — direction 1 of the page. */
@@ -554,6 +608,15 @@ class ChatScreen(private val act: MainActivity) : LinearLayout(act) {
             threadInner.removeView(row)
             act.sendMessage(original)
         }
+        addBubbleView(row)
+    }
+
+    fun addLinksRow(onOpen: (String) -> Unit) {
+        val row = LinearLayout(act)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.gravity = Gravity.START
+        row.addView(linksCard(act, onOpen), LinearLayout.LayoutParams(0, -2, 0.76f))
+        row.addView(View(act), LinearLayout.LayoutParams(0, 1, 0.24f))
         addBubbleView(row)
     }
 

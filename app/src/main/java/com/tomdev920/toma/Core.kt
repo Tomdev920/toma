@@ -98,10 +98,10 @@ object Fonts {
     private var w800: Typeface? = null
 
     fun of(ctx: Context, weight: Int): Typeface {
-        when (weight) {
-            600 -> return w600 ?: Typeface.createFromAsset(ctx.assets, "fonts/cairo_600.ttf").also { w600 = it }
-            800 -> return w800 ?: Typeface.createFromAsset(ctx.assets, "fonts/cairo_800.ttf").also { w800 = it }
-            else -> return w400 ?: Typeface.createFromAsset(ctx.assets, "fonts/cairo_400.ttf").also { w400 = it }
+        return when {
+            weight >= 700 -> w800 ?: Typeface.createFromAsset(ctx.assets, "fonts/cairo_800.ttf").also { w800 = it }
+            weight >= 600 -> w600 ?: Typeface.createFromAsset(ctx.assets, "fonts/cairo_600.ttf").also { w600 = it }
+            else -> w400 ?: Typeface.createFromAsset(ctx.assets, "fonts/cairo_400.ttf").also { w400 = it }
         }
     }
 }

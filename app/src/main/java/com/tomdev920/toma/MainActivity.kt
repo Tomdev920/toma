@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -40,6 +41,7 @@ class MainActivity : Activity() {
     private var lastBandState = "sleepy"
 
     private var snap: String? = null
+    private var ask: String? = null
     private var dump = false
     private var freeze = false
 
@@ -61,6 +63,12 @@ class MainActivity : Activity() {
                 "جيت هاب https://github.com/Tomdev920 ، البورتفوليو https://tamer.is-a-good.dev ، التطبيقات https://tomdev920.github.io/tamer-apps . " +
                 "اختار الرابط اللي يناسب السؤال وحطه في الرد نفسه، ومتخترعش أي مشروع أو رابط تاني. متقولش تفاصيل عن تامر غير إنه مصري وبيشتغل Flutter وAndroid وإنه هو اللي بناك."
 
+        private val LINKS = Regex(
+            "(tamer\\.is-a-(good|dev)\\.dev|github\\.com/Tomdev920|tomdev920\\.github\\.io/tamer-apps)",
+            RegexOption.IGNORE_CASE
+        )
+        private val URL = Regex("https?://\\S+")
+
         private val REACTS = listOf(
             Regex("فيديو|موشن|انيميشن|أنيميشن|حركة", RegexOption.IGNORE_CASE) to "laugh",
             Regex("لخّص|لخص|ملخص|تلخيص", RegexOption.IGNORE_CASE) to null,
@@ -76,6 +84,7 @@ class MainActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         immersive()
 
+        ask = intent?.getStringExtra("ask")
         snap = intent?.getStringExtra("snap")
         dump = intent?.getBooleanExtra("dump", false) ?: false
         freeze = intent?.getBooleanExtra("freeze", false) ?: false
@@ -111,7 +120,9 @@ class MainActivity : Activity() {
 
         registerNetwork()
 
-        if (snap != null) applySnap(snap!!) else {
+        if (snap != null) applySnap(snap!!) else if (ask != null) {
+            openChat(ask!!)
+        } else {
             homeState("sleepy")
             armIdle()
         }
@@ -403,11 +414,40 @@ class MainActivity : Activity() {
         chat.removeTypingRow()
         if (react != null && !inputFocused) bandState(react, 2400)
         else bandState(if (inputFocused) "wave" else "sleepy")
-        chat.addBubble(reply, false, animate = snap == null)
-        thread.add(Msg(reply, false))
+
+        // The model decides: when it hands over one of Tamer's links, the words stay in the
+        // bubble without the URL and the Doyouni links card follows underneath it.
+        var shown = reply
+        val hasLinks = LINKS.containsMatchIn(reply)
+        if (hasLinks) shown = stripLinks(reply)
+        if (shown.isNotEmpty()) {
+            chat.addBubble(shown, false, animate = snap == null)
+            thread.add(Msg(shown, false))
+        }
+        if (hasLinks) {
+            chat.addLinksRow { url -> openUrl(url) }
+            Log.i("TOMA_CARD", "links")
+        }
         persist()
         busy = false
         armIdle()
+    }
+
+    private fun stripLinks(text: String): String {
+        var t = text.replace(URL, " ")
+        t = t.replace(Regex("[ \\t]{2,}"), " ")
+        t = t.replace(Regex("\\n{2,}"), "\n")
+        t = t.trim()
+        t = t.trimEnd(':', '،', '-', '–', '(', ')', '!', '?', '.', ' ', '\n')
+        return t.trim()
+    }
+
+    private fun openUrl(url: String) {
+        try {
+            startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (e: Exception) {
+            Log.w(TAG, "cannot open $url")
+        }
     }
 
     private fun finishFail(original: String) {

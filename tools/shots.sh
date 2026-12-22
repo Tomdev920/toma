@@ -37,7 +37,7 @@ adb logcat -c
 launch --es snap home-sleepy --ez freeze true
 sleep 2
 shot app-home
-adb logcat -d -s TOMA_RECT > shots/rects-home.txt
+adb logcat -d -s TOMA_RECT > shots/rects-home.txt; cat shots/rects-home.txt >> shots/rects.txt
 
 # --- home, wave (input focused) ---
 launch --es snap home-wave --ez freeze true
@@ -48,7 +48,7 @@ shot app-home-wave
 launch --es snap chat-sleepy --ez freeze true --ez dump true
 sleep 2
 shot app-chat-sleepy
-adb logcat -d -s TOMA_RECT > shots/rects-chat.txt
+adb logcat -d -s TOMA_RECT > shots/rects-chat.txt; cat shots/rects-chat.txt >> shots/rects.txt
 
 # --- chat, wave ---
 launch --es snap chat-wave --ez freeze true
@@ -81,6 +81,19 @@ shot app-chat-real
 adb logcat -d -s TOMA_REPLY | tr -d '\r' > shots/reply.txt
 adb logcat -d -s TOMA > shots/logcat.txt
 echo "--- reply ---"; cat shots/reply.txt
+
+# --- the links card: ask for his work so the model hands over a link ---
+adb logcat -c
+launch --es ask "عايز أشوف شغلك ومشاريعك، ابعتلي اللينكات"
+for i in $(seq 1 45); do
+  C=$(adb logcat -d -s TOMA_CARD | tr -d '\r')
+  [ -n "$C" ] && break
+  sleep 2
+done
+sleep 2
+shot app-chat-links
+adb logcat -d -s TOMA_REPLY | tr -d '\r' >> shots/reply.txt
+adb logcat -d -s TOMA_CARD | tr -d '\r' >> shots/reply.txt
 
 # --- network off: the app must show the no-internet screen ---
 adb shell svc wifi disable || true
