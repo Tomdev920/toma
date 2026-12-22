@@ -110,7 +110,7 @@ jobs:
           adb exec-out screencap -p > out/2-relaunch-home.png || true
 
           # 3. open the chat again: the thread should be there
-          adb shell input tap 540 1672 || true
+          adb shell input tap 360 1380 || true
           sleep 6
           adb exec-out screencap -p > out/3-chat-restored.png || true
 
