@@ -85,6 +85,9 @@ class CharView(context: Context) : View(context) {
      *  overflow its stage exactly like the page's unclipped <img> instead of being cut. */
     var slotWidthDp: Float = -1f
 
+    /** Ceiling on the drawn height, so a tall band does not blow the figure up. -1 = no ceiling. */
+    var capHeightDp: Float = -1f
+
     private val tmpRect = RectF()
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -298,7 +301,8 @@ class CharView(context: Context) : View(context) {
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
         // keep the whole figure inside the slot, hair and creeper included
-        val r = fitIn(computeRect(w, h, d), w, h)
+        val hUse = if (capHeightDp > 0f) Math.min(h, dp(capHeightDp)) else h
+        val r = fitIn(computeRect(w, hUse, d), w, h)
         tmpRect.set(r)
         if (r.width() <= 0f || r.height() <= 0f) return
         val iw = d.intrinsicWidth.toFloat()

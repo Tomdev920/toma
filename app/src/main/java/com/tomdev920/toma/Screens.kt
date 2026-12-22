@@ -462,6 +462,7 @@ class ChatScreen(private val act: MainActivity) : LinearLayout(act) {
         val title = TextView(act).apply {
             text = "TOMA"
             cssText(19f, 800, C.WHO_TITLE, lineHeight = 1.15f, letterSpacingPx = -0.4f)
+            includeFontPadding = false
         }
         who.addView(title, lp(-2, -2))
         val sub = LinearLayout(act)
@@ -470,18 +471,26 @@ class ChatScreen(private val act: MainActivity) : LinearLayout(act) {
         presenceDot.background = RRDrawable(C.DOT_ONLINE, radii4(dp(3f)))
         sub.addView(presenceDot, LinearLayout.LayoutParams(dpi(5f), dpi(5f)).apply { marginEnd = dpi(5f) })
         presence.text = "متصل دلوقتي"
-        presence.cssText(9.5f, 400, C.WHO_SUB, lineHeight = 1.4f)
+        presence.cssText(9.5f, 400, C.WHO_SUB, lineHeight = 1.25f)
+        presence.includeFontPadding = false
+        presence.maxLines = 1
+        presence.ellipsize = android.text.TextUtils.TruncateAt.END
         sub.addView(presence, lp(-2, -2))
         who.addView(sub, lp(-2, -2))
-        whoRow.addView(who, LinearLayout.LayoutParams(0, -2, 1f))
-        // the face from the mockup, in the header beside the name
+        // the face sits immediately beside the name, and the pair is one unit
         val face = RoundFace(act)
-        whoRow.addView(face, LinearLayout.LayoutParams(dpi(34f), dpi(34f)).apply { marginEnd = dpi(8f) })
+        val head = LinearLayout(act)
+        head.orientation = HORIZONTAL
+        head.gravity = Gravity.CENTER_VERTICAL
+        head.addView(who, LinearLayout.LayoutParams(-2, -2))
+        head.addView(face, LinearLayout.LayoutParams(dpi(34f), dpi(34f)).apply { marginStart = dpi(9f) })
+        whoRow.addView(head, LinearLayout.LayoutParams(-2, -2))
+        whoRow.addView(View(act), LinearLayout.LayoutParams(0, 1, 1f))
         val back = roundButton(act, C.BACK_BG, C.BACK_BORDER, 1f, backIcon(act))
         back.setOnClickListener { act.goHome() }
         whoRow.addView(back, LinearLayout.LayoutParams(dpi(30f), dpi(30f)))
         whoRow.setPadding(dpi(18f), 0, dpi(18f), 0)
-        band.addView(whoRow, FrameLayout.LayoutParams(-1, dpi(44f), Gravity.TOP))
+        band.addView(whoRow, FrameLayout.LayoutParams(-1, dpi(48f), Gravity.TOP))
 
         addView(band, lp(-1, dpi(252f)))
 
