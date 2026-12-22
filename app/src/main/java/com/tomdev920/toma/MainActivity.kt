@@ -793,6 +793,7 @@ class MainActivity : Activity() {
         Thread {
             var ok = false
             var reply = ""
+            var imageError = ""
             var picture: android.graphics.Bitmap? = null
             var pictureBytes: ByteArray? = null
             val sources = ArrayList<Pair<String, String>>()
@@ -806,12 +807,17 @@ class MainActivity : Activity() {
                 Log.i("TOMA_MEM", "now=" + now)
                 Log.i("TOMA_IMG", "image flag=" + (if (wantsPicture(text)) "true(bool)" else "auto") +
                     " for: " + text.take(60))
-                val body = JSONObject()
+                var body = JSONObject()
                     .put("prompt", text)
                     .put("memory", sys)
                     .put("now", now)
                     .put("image", if (wantsPicture(text)) true else "auto")
                     .toString()
+                // A picture turn must not end in a sentence. If the Worker comes back with no
+                // image, ask once more in plain words, and only then say it honestly.
+                var tries = 0
+                while (true) {
+                tries++
                 val conn = URL(API).openConnection() as HttpURLConnection
                 conn.requestMethod = "POST"
                 conn.connectTimeout = 90000
@@ -834,6 +840,7 @@ class MainActivity : Activity() {
                     val j = JSONObject(sb.toString())
                     reply = j.optString("text", "").trim()
                     val img = j.optJSONObject("image")
+                    imageError = j.optString("image_error", "")
                     val dataUrl = img?.optString("data") ?: ""
                     if (dataUrl.isNotEmpty()) {
                         try {
@@ -866,8 +873,21 @@ class MainActivity : Activity() {
                     Log.w(TAG, "gemini http=$code")
                 }
                 conn.disconnect()
+                if (picture != null || !wantsPicture(text) || tries >= 2) break
+                Log.i("TOMA_PIC", "no image on a picture turn (image_error=" + imageError + "), asking once more")
+                body = JSONObject()
+                    .put("prompt", text + " — ارسم الصورة نفسها الآن، متردش بكلام.")
+                    .put("memory", sys)
+                    .put("now", now)
+                    .put("image", true)
+                    .toString()
+                }
             } catch (e: Exception) {
                 Log.w(TAG, "gemini failed: ${e.javaClass.simpleName} ${e.message}")
+            }
+            if (wantsPicture(text) && picture == null) {
+                Log.i("TOMA_PIC", "picture turn ended with no image, image_error=" + imageError)
+                reply = "مقدرتش أرسم الصورة دلوقتي، جرّب تاني بعد شوية."
             }
             main.post {
                 if (isFinishing || isDestroyed) return@post
