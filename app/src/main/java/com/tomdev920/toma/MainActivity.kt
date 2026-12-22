@@ -246,14 +246,8 @@ class MainActivity : Activity() {
 
         root.viewTreeObserver.addOnGlobalLayoutListener {
             if (isFinishing || isDestroyed) return@addOnGlobalLayoutListener
-            val kb = root.height > 0 && root.height < resources.displayMetrics.heightPixels - dpi(120f)
-            if (kb != kbState) {
-                kbState = kb
-                chat.applyBandHeight(bandHeight(kb))
-                // the character is never scaled or cropped: the copy and chips give up their
-                // space instead while he is typing
-                home.setCompact(kb)
-            }
+            // the window height does not change here, so this guess is never right; the inset
+            // callback below owns the keyboard state and the compact layout
         }
 
         root.setOnApplyWindowInsetsListener { v, insets ->

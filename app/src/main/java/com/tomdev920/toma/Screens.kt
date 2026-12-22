@@ -394,11 +394,6 @@ class HomeScreen(private val act: MainActivity) : LinearLayout(act) {
         addView(chips, lp(-1, -2))
 
         input = chatInput(act)
-        // typing is the one signal that does not depend on how the window reports the keyboard
-        input.setOnFocusChangeListener { _, focused ->
-            android.util.Log.i("TOMA", "home input focus=" + focused)
-            setCompact(focused)
-        }
         val d = dock(act, input, { act.submitFrom(input) })
         dockView = d
         addView(d, lp(-1, -2))
