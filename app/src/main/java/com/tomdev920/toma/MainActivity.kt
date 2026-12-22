@@ -199,7 +199,7 @@ class MainActivity : Activity() {
         capsule.gravity = Gravity.CENTER_VERTICAL
         capsule.setPadding(dpi(9f), dpi(6f), dpi(15f), dpi(6f))
         capsule.background = RRDrawable(
-            0xFFFFFFFF.toInt(), radii4(dp(24f), dp(24f), dp(24f), dp(24f)),
+            0xFFFFFFFF.toInt(), radii4(dp(99f), dp(99f), dp(99f), dp(99f)),
             0x121C1B17, dp(1f), 0x2E3C301C, dp(14f), dp(4f)
         )
         capsule.isClickable = true
@@ -222,8 +222,8 @@ class MainActivity : Activity() {
         unreadBadge = badge
         chatPill = capsule
         root.addView(capsule, FrameLayout.LayoutParams(-2, dpi(48f), Gravity.BOTTOM or Gravity.RIGHT).apply {
-            bottomMargin = dpi(113f)
-            rightMargin = dpi(16f)
+            bottomMargin = dpi(118f)
+            rightMargin = dpi(12f)
         })
         setContentView(root)
         try {
