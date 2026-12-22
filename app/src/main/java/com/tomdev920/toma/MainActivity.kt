@@ -887,7 +887,12 @@ class MainActivity : Activity() {
             }
             if (wantsPicture(text) && picture == null) {
                 Log.i("TOMA_PIC", "picture turn ended with no image, image_error=" + imageError)
-                reply = "مقدرتش أرسم الصورة دلوقتي، جرّب تاني بعد شوية."
+                val low = imageError.lowercase()
+                val outOfQuota = low.contains("4006") || low.contains("quota") ||
+                    low.contains("exhaust") || imageError.contains("رصيد")
+                reply = if (outOfQuota) "رصيد الصور خلص النهاردة، هيرجع بعد ٢ الفجر."
+                else "مقدرتش أرسم الصورة دلوقتي، جرّب تاني بعد شوية."
+                Log.i("TOMA_PIC", "picture failure shown=" + (if (outOfQuota) "quota" else "generic"))
             }
             main.post {
                 if (isFinishing || isDestroyed) return@post
