@@ -197,6 +197,25 @@ class MainActivity : Activity() {
         if (dump) main.postDelayed({ if (!isFinishing && !isDestroyed) dumpRects() }, 1200)
     }
 
+    /** A second launch with extras while we are already running: honour ask and snap. */
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        if (intent == null) return
+        setIntent(intent)
+        val a = intent.getStringExtra("ask")
+        val sn = intent.getStringExtra("snap")
+        if (sn != null) {
+            applySnap(sn)
+            return
+        }
+        if (a != null) {
+            if (chat.visibility != View.VISIBLE) openChat(a) else {
+                addBubble(a, true)
+                respond(a)
+            }
+        }
+    }
+
     override fun onPause() {
         super.onPause()
         if (showingCrashScreen) return
