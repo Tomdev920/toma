@@ -1222,6 +1222,22 @@ class MainActivity : Activity() {
                 val r = AlarmScheduler.scheduleAt(this, item, cal.timeInMillis)
                 Log.i("TOMA_ALARM", "harness alarm at=" + r.at + " exact=" + r.exact + " notify=" + r.notifyOk)
             }
+            "alarm-repeat" -> {
+                // a daily alarm 70s out: the receiver must reschedule it instead of switching it off
+                AlarmNotifier.ensureChannel(this)
+                val cal = java.util.Calendar.getInstance()
+                cal.add(java.util.Calendar.SECOND, 70)
+                val item = AlarmStore.add(
+                    this,
+                    cal.get(java.util.Calendar.HOUR_OF_DAY),
+                    cal.get(java.util.Calendar.MINUTE),
+                    "كل يوم تجربة",
+                    0
+                )
+                val r = AlarmScheduler.scheduleAt(this, item, cal.timeInMillis)
+                Log.i("TOMA_ALARM", "harness repeat alarm dow=" + item.dow + " at=" + r.at +
+                    " exact=" + r.exact + " notify=" + r.notifyOk)
+            }
             "alarm-set" -> {
                 openAlarm()
                 main.postDelayed({ alarm?.fireForTest() }, 900)

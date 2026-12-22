@@ -148,6 +148,17 @@ jobs:
           adb shell 'dumpsys notification --noredact' > out/notif-dump.txt || true
           echo "=== TOMA notification"; grep -i -A6 'tomdev920' out/notif-dump.txt | head -40 || true
           adb shell 'cmd statusbar expand-notifications' || true
+          # P2: a repeating alarm must come back after it fires, not switch itself off
+          adb logcat -c || true
+          adb shell 'am start -n com.tomdev920.toma/.MainActivity --es snap alarm-repeat' || true
+          sleep 95
+          adb exec-out screencap -p > out/11-alarm-repeat.png || true
+          adb logcat -d -s TOMA_ALARM -v time > out/alarm-repeat.txt || true
+          # P2: the Worker's day field must survive the parse
+          adb logcat -c || true
+          adb shell 'am start -n com.tomdev920.toma/.MainActivity --es ask "نبهني كل يوم 7 الصبح"' || true
+          sleep 20
+          adb logcat -d -s TOMA_ALARM -v time > out/alarm-marker.txt || true
           sleep 4
           adb exec-out screencap -p > out/10-alarm-shade.png || true
           adb shell 'input keyevent KEYCODE_BACK' || true
