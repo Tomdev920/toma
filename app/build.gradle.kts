@@ -11,8 +11,20 @@ android {
         applicationId = "com.tomdev920.toma"
         minSdk = 28
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
+    }
+
+    signingConfigs {
+        create("release") {
+            val ks = System.getenv("TOMA_KEYSTORE") ?: ""
+            if (ks.isNotEmpty() && java.io.File(ks).exists()) {
+                storeFile = java.io.File(ks)
+                storePassword = System.getenv("TOMA_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("TOMA_KEY_ALIAS")
+                keyPassword = System.getenv("TOMA_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
@@ -20,7 +32,10 @@ android {
             isMinifyEnabled = false
         }
         release {
+            // R8 stays off: nothing here needs it and a broken release is worse than a big one.
             isMinifyEnabled = false
+            isShrinkResources = false
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 
