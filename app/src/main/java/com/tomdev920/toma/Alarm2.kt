@@ -25,7 +25,9 @@ data class AlarmItem(
     val hour: Int,
     val minute: Int,
     val label: String,
-    val enabled: Boolean
+    val enabled: Boolean,
+    // -1 = once, 0 = every day, 1..7 = a weekday (Calendar.DAY_OF_WEEK: 1 Sunday .. 7 Saturday)
+    val dow: Int = -1
 )
 
 object AlarmStore {
@@ -47,7 +49,8 @@ object AlarmStore {
                         o.optInt("h"),
                         o.optInt("m"),
                         o.optString("label"),
-                        o.optBoolean("on", true)
+                        o.optBoolean("on", true),
+                        o.optInt("dow", -1)
                     )
                 )
             }
@@ -62,16 +65,16 @@ object AlarmStore {
         for (a in list) {
             arr.put(
                 JSONObject().put("id", a.id).put("h", a.hour).put("m", a.minute)
-                    .put("label", a.label).put("on", a.enabled)
+                    .put("label", a.label).put("on", a.enabled).put("dow", a.dow)
             )
         }
         prefs(ctx).edit().putString(KEY, arr.toString()).apply()
     }
 
-    fun add(ctx: Context, hour: Int, minute: Int, label: String): AlarmItem {
+    fun add(ctx: Context, hour: Int, minute: Int, label: String, dow: Int = -1): AlarmItem {
         val list = all(ctx)
         val id = (list.maxOfOrNull { it.id } ?: 0) + 1
-        val item = AlarmItem(id, hour, minute, label, true)
+        val item = AlarmItem(id, hour, minute, label, true, dow)
         list.add(item)
         write(ctx, list)
         return item
@@ -91,15 +94,23 @@ object AlarmScheduler {
     const val EXTRA_MINUTE = "m"
     const val EXTRA_LABEL = "label"
 
-    fun triggerAt(hour: Int, minute: Int): Long {
+    fun triggerAt(hour: Int, minute: Int, dow: Int = -1): Long {
         val cal = java.util.Calendar.getInstance()
         cal.set(java.util.Calendar.HOUR_OF_DAY, hour)
         cal.set(java.util.Calendar.MINUTE, minute)
         cal.set(java.util.Calendar.SECOND, 0)
         cal.set(java.util.Calendar.MILLISECOND, 0)
-        if (cal.timeInMillis <= System.currentTimeMillis() + 1000L) {
-            cal.add(java.util.Calendar.DAY_OF_YEAR, 1)
+        val now = System.currentTimeMillis() + 1000L
+        if (dow in 1..7) {
+            // the weekday he asked for, not "tomorrow"
+            var guard = 0
+            while ((cal.get(java.util.Calendar.DAY_OF_WEEK) != dow || cal.timeInMillis <= now) && guard < 14) {
+                cal.add(java.util.Calendar.DAY_OF_YEAR, 1)
+                guard++
+            }
+            return cal.timeInMillis
         }
+        if (cal.timeInMillis <= now) cal.add(java.util.Calendar.DAY_OF_YEAR, 1)
         return cal.timeInMillis
     }
 
@@ -130,7 +141,7 @@ object AlarmScheduler {
 
     /** Exact when the platform allows it, inexact when it does not, never a throw. */
     fun schedule(ctx: Context, item: AlarmItem): Scheduled {
-        val at = triggerAt(item.hour, item.minute)
+        val at = triggerAt(item.hour, item.minute, item.dow)
         return fire(ctx, item, at)
     }
 
@@ -163,7 +174,7 @@ object AlarmScheduler {
 
     @Deprecated("kept for the old call shape")
     fun scheduleOld(ctx: Context, item: AlarmItem): Long {
-        val at = triggerAt(item.hour, item.minute)
+        val at = triggerAt(item.hour, item.minute, item.dow)
         return try {
             val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
             val pi = firePending(ctx, item)
@@ -206,8 +217,14 @@ class AlarmReceiver : BroadcastReceiver() {
         } catch (t: Throwable) {
             Log.w("TOMA_ALARM", "notify failed: " + t.javaClass.simpleName + " " + t.message)
         }
-        // one-shot: mark it off so it does not come back after a reboot
-        AlarmStore.disable(ctx, id)
+        // a repeating alarm schedules its next occurrence; a one-shot is marked off
+        val item = AlarmStore.all(ctx).firstOrNull { it.id == id }
+        if (item != null && item.dow >= 0) {
+            val next = AlarmScheduler.schedule(ctx, item.copy(enabled = true))
+            Log.i("TOMA_ALARM", "repeating id=" + id + " next=" + next.at)
+        } else {
+            AlarmStore.disable(ctx, id)
+        }
     }
 }
 

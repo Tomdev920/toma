@@ -83,7 +83,36 @@ class MainActivity : Activity() {
 
         private const val LINKS_MARK = "[[links]]"
         private const val KEEP_PICS = 3
-        private val ALARM_MARK = Regex("^\\[\\[alarm:\\s*(\\d{1,2}):(\\d{2})\\s*\\|([^\\]]*)\\]\\]$")
+        private val ALARM_MARK = Regex("^\\[\\[alarm:\\s*(\\d{1,2}):(\\d{2})\\s*\\|([^\\]|]*)(?:\\|([^\\]]*))?\\]\\]$")
+
+        /** -1 once, 0 every day, 1..7 Calendar weekday. Empty or unknown means once. */
+        private fun dayOf(tok: String): Int {
+            val t = tok.trim().lowercase()
+            return when {
+                t.isEmpty() -> -1
+                t == "daily" || t.contains("كل يوم") || t.contains("يوميا") || t.contains("يومياً") -> 0
+                t.startsWith("sun") || t.contains("الأحد") || t.contains("الاحد") -> 1
+                t.startsWith("mon") || t.contains("الاتنين") || t.contains("الإتنين") -> 2
+                t.startsWith("tue") || t.contains("الثلاث") -> 3
+                t.startsWith("wed") || t.contains("الأربع") || t.contains("الاربع") -> 4
+                t.startsWith("thu") || t.contains("الخميس") -> 5
+                t.startsWith("fri") || t.contains("الجمعة") -> 6
+                t.startsWith("sat") || t.contains("السبت") -> 7
+                else -> -1
+            }
+        }
+
+        private fun dayName(dow: Int): String = when (dow) {
+            0 -> "كل يوم"
+            1 -> "يوم الأحد"
+            2 -> "يوم الاتنين"
+            3 -> "يوم الثلاثاء"
+            4 -> "يوم الأربع"
+            5 -> "يوم الخميس"
+            6 -> "يوم الجمعة"
+            7 -> "يوم السبت"
+            else -> ""
+        }
         private val PICTURE = Regex(
             "ارسم|ارسمو|صورلي|صورة|صوره|اعمل صور|ارسملي|draw|picture|image",
             RegexOption.IGNORE_CASE
@@ -974,25 +1003,22 @@ class MainActivity : Activity() {
                 h != null && mi != null && h in 0..23 && mi in 0..59
             if (okTime && h != null && mi != null) {
                 val what = am.groupValues[3].trim().ifEmpty { "المنبه توما جمبك" }
-                // The phone's clock app first, ours as the fallback.
-                val sysR = Alarms.setSystemSilently(this, h, mi, what)
-                if (sysR.ok) {
-                    Log.i("TOMA_ALARM_ROUTE", "system")
-                    Log.i("TOMA_ALARM", "chat alarm " + hh + ":" + mm + " route=system")
-                    alarmLine = String.format("المنبه اتظبط %02d:%02d في ساعة الموبايل", h, mi)
-                } else {
-                    Log.i("TOMA_ALARM_ROUTE", "inapp")
-                    AlarmNotifier.ensureChannel(this)
-                    val item = AlarmStore.add(this, h, mi, what)
-                    val r = AlarmScheduler.schedule(this, item)
+                val dow = dayOf(am.groupValues[4])
+                // Our own alarm first: it is the one we can actually prove was scheduled.
+                AlarmNotifier.ensureChannel(this)
+                val item = AlarmStore.add(this, h, mi, what, dow)
+                val r = AlarmScheduler.schedule(this, item)
                 Log.i("TOMA_ALARM", "chat alarm " + hh + ":" + mm + " at=" + r.at +
-                    " exact=" + r.exact + " notify=" + r.notifyOk + " label=" + what)
-                    alarmLine = when {
-                        r.at <= 0L -> "مقدرتش أظبط المنبه على الموبايل ده."
-                        !r.notifyOk -> "الإشعارات مقفولة في الإعدادات، المنبه مش هيظهر غير لما تفتحها."
-                        !r.exact -> String.format("المنبه اتظبط %02d:%02d، وممكن يتأخر شوية.", h, mi)
-                        else -> String.format("المنبه اتظبط %02d:%02d", h, mi)
-                    }
+                    " exact=" + r.exact + " notify=" + r.notifyOk + " dow=" + dow + " label=" + what)
+                // The phone's clock app as a second bell, best effort - never claimed.
+                val sysR = Alarms.setSystemSilently(this, h, mi, what)
+                Log.i("TOMA_ALARM_ROUTE", if (sysR.ok) "system-attempted" else "inapp-only")
+                val when_ = if (dow >= 0) dayName(dow) + " " else ""
+                alarmLine = when {
+                    r.at <= 0L -> "مقدرتش أظبط المنبه على الموبايل ده."
+                    !r.notifyOk -> "الإشعارات مقفولة في الإعدادات، المنبه مش هيظهر غير لما تفتحها."
+                    !r.exact -> String.format("المنبه اتظبط %s%02d:%02d، وممكن يتأخر شوية.", when_, h, mi)
+                    else -> String.format("المنبه اتظبط %s%02d:%02d", when_, h, mi)
                 }
             } else {
                 Log.i("TOMA_ALARM", "marker rejected, not a 24h HH:MM: " + hh + ":" + mm)
