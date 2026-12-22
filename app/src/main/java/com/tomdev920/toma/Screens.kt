@@ -222,6 +222,8 @@ fun bubble(ctx: Context, text: String, mine: Boolean): TextView {
     t.setPadding(dpi(12f), dpi(9f), dpi(12f), dpi(9f))
     t.background = bubbleBackground(mine)
     t.textDirection = View.TEXT_DIRECTION_RTL
+    // long answers wrap instead of running off the side of the screen
+    t.maxWidth = (ctx.resources.displayMetrics.widthPixels * 0.74f).toInt()
     return t
 }
 
@@ -675,6 +677,7 @@ class ChatScreen(private val act: MainActivity) : LinearLayout(act) {
             t.text = text
             t.cssText(13.5f, 400, C.B_IN_TEXT, lineHeight = 1.8f)
             t.textDirection = View.TEXT_DIRECTION_RTL
+            t.maxWidth = (resources.displayMetrics.widthPixels * 0.70f).toInt()
             t.setPadding(dpi(4f), dpi(2f), dpi(4f), dpi(7f))
             box.addView(t, LinearLayout.LayoutParams(-2, -2))
         }

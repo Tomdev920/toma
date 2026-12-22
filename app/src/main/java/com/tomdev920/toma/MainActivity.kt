@@ -684,8 +684,8 @@ class MainActivity : Activity() {
                     .toString()
                 val conn = URL(API).openConnection() as HttpURLConnection
                 conn.requestMethod = "POST"
-                conn.connectTimeout = 60000
-                conn.readTimeout = 60000
+                conn.connectTimeout = 90000
+                conn.readTimeout = 90000
                 conn.doOutput = true
                 conn.setRequestProperty("Content-Type", "application/json")
                 conn.setRequestProperty("User-Agent", UA)
