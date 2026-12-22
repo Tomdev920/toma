@@ -79,6 +79,13 @@ class MainActivity : Activity() {
         )
 
         private fun wantsPicture(text: String): Boolean = PICTURE.containsMatchIn(text)
+        // A turn is a lookup only when it asks for something that has to be looked up.
+        // Ordinary chat must never say «بيدوّر…».
+        private val LOOKUP = Regex(
+            "(ابحث|ابحثلي|دور على|دوّر على|دورلي|بحث|أحدث|احدث|آخر أخبار|اخر اخبار|أخبار|اخبار|أسعار|اسعار|سعر|بكام|سعره|امتى الماتش|مواعيد|news|search|google|latest|price|prices|weather|who is|how much|release date)",
+            RegexOption.IGNORE_CASE
+        )
+        private fun wantsSearch(text: String): Boolean = LOOKUP.containsMatchIn(text)
         private val MADE_BY = Regex(
             "تامر\\s*محمد[\\s\\S]{0,45}?(عملني|عملنى|بناني|بنانى|بناك|صنعني|صنعنى)"
         )
@@ -654,11 +661,12 @@ class MainActivity : Activity() {
         chat.setPresenceTyping(true)
         chat.addTypingRow()
         bandState("work")
-        main.postDelayed({
-            if (busy && !isFinishing && !isDestroyed && searchRow == null && drawingRow == null) {
-                searchRow = chat.addSearchingBubble()
-            }
-        }, 1500)
+        // the searching bubble belongs to lookup turns only, and it is decided here,
+        // from what this turn is asking for - not from a timer
+        val lookup = wantsSearch(text) && !wantsPicture(text)
+        if (lookup) {
+            searchRow = chat.addSearchingBubble()
+        }
 
         if (wantsPicture(text)) {
             drawingRow = chat.addDrawingBubble()

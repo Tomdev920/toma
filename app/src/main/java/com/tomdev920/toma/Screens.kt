@@ -794,15 +794,29 @@ class ChatScreen(private val act: MainActivity) : LinearLayout(act) {
         if (sources.isEmpty()) return
         val wrap = LinearLayout(act)
         wrap.orientation = LinearLayout.VERTICAL
-        wrap.setPadding(dpi(36f), dpi(4f), dpi(6f), 0)
+        wrap.setPadding(dpi(36f), dpi(4f), dpi(6f), dpi(2f))
         for ((title, url) in sources.take(4)) {
+            // each source is a pill you can see and tap, not a line of quiet text
+            val chip = LinearLayout(act)
+            chip.orientation = LinearLayout.HORIZONTAL
+            chip.gravity = Gravity.CENTER_VERTICAL
+            chip.background = RRDrawable(0xE6FFFFFF.toInt(), radii4(dp(14f), dp(14f), dp(14f), dp(14f)), C.B_IN_BORDER, dp(1f), C.B_IN_SHADOW, dp(4f), dp(2f))
+            chip.setPadding(dpi(9f), dpi(5f), dpi(11f), dpi(5f))
+            val ic = android.widget.ImageView(act)
+            ic.setImageResource(R.drawable.ic_globe)
+            ic.setColorFilter(C.SAGE)
+            chip.addView(ic, LinearLayout.LayoutParams(dpi(12f), dpi(12f)).apply { marginEnd = dpi(6f) })
             val t = TextView(act)
             t.text = title
-            t.cssText(10.5f, 600, C.FAINT, lineHeight = 1.5f)
-            t.maxWidth = (resources.displayMetrics.widthPixels * 0.62f).toInt()
-            t.setPadding(0, dpi(2f), 0, dpi(2f))
-            t.setOnClickListener { onOpen(url) }
-            wrap.addView(t, LinearLayout.LayoutParams(-2, -2))
+            t.cssText(10.5f, 600, C.CHIP_TEXT)
+            t.maxWidth = (resources.displayMetrics.widthPixels * 0.56f).toInt()
+            t.maxLines = 1
+            t.ellipsize = android.text.TextUtils.TruncateAt.END
+            chip.addView(t, LinearLayout.LayoutParams(-2, -2))
+            chip.isClickable = true
+            chip.setOnClickListener { onOpen(url) }
+            pressScale(chip)
+            wrap.addView(chip, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dpi(3f) })
         }
         addBubbleView(wrap)
     }
