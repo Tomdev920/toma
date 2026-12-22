@@ -1,0 +1,75 @@
+name: emu
+
+on:
+  workflow_dispatch:
+
+jobs:
+  emu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Host libraries the emulator links against
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libpulse0 libgl1 libglu1-mesa libnss3 libxcursor1 libxdamage1 libxrandr2 libxi6 libxinerama1 libxcomposite1 libasound2t64 2>/dev/null \
+            || sudo apt-get install -y -qq libpulse0 libgl1 libglu1-mesa libnss3 libxcursor1 libxdamage1 libxrandr2 libxi6 libxinerama1 libxcomposite1 libasound2
+          echo "--- kvm:"; ls -l /dev/kvm || echo "no /dev/kvm"
+          echo "--- vmx/svm flags: $(grep -c -E 'vmx|svm' /proc/cpuinfo || true)"
+
+      - name: Create an Android 10 (API 29) AVD
+        run: |
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager --install "platform-tools" "system-images;android-29;default;x86_64" > /dev/null
+          echo no | avdmanager create avd --force -n t29 --package "system-images;android-29;default;x86_64" --device pixel_2
+          echo "--- avd created"; ls ~/.android/avd || true
+
+      - name: Boot it, install the published APK, launch, collect the log
+        run: |
+          set -x
+          if [ -e /dev/kvm ]; then ACCEL=on; else ACCEL=off; fi
+          echo "accel=$ACCEL"
+          $ANDROID_HOME/emulator/emulator -avd t29 -no-window -no-audio -no-boot-anim -no-snapshot \
+            -gpu swiftshader_indirect -memory 2048 -accel "$ACCEL" \
+            -camera-back none -camera-front none > /tmp/emu.log 2>&1 &
+          adb start-server
+          adb wait-for-device || true
+          ok=0
+          for i in $(seq 1 300); do
+            b=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')
+            if [ "$b" = "1" ]; then ok=1; echo "booted after $((i*5))s"; break; fi
+            if [ $((i % 12)) -eq 0 ]; then echo "waiting $((i*5))s; emulator alive: $(pgrep -c qemu-system || true)"; fi
+            sleep 5
+          done
+          echo "=== emulator log tail"; tail -40 /tmp/emu.log
+          if [ "$ok" != "1" ]; then echo "NEVER BOOTED"; exit 1; fi
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          adb shell getprop ro.build.version.sdk
+          adb shell wm size
+          adb shell wm density
+          curl -sSL -o /tmp/rel.apk "https://github.com/Tomdev920/toma/releases/download/apk-latest/app-release.apk"
+          ls -l /tmp/rel.apk
+          adb install -r /tmp/rel.apk
+          adb logcat -c || true
+          adb shell am start -W -n com.tomdev920.toma/.MainActivity || echo "am start failed"
+          sleep 12
+          adb exec-out screencap -p > /tmp/after-launch.png || true
+          adb shell "ps -A | grep toma" || true
+          adb shell dumpsys activity activities | grep -i -m5 'toma' || true
+          adb shell dumpsys meminfo com.tomdev920.toma || true
+          adb logcat -d -b all -v time > /tmp/logcat-all.txt || true
+          adb logcat -d -b crash -v time > /tmp/logcat-crash.txt || true
+          echo "=== crash buffer"; cat /tmp/logcat-crash.txt
+          echo "=== app lines"; grep -iE 'toma|AndroidRuntime|FATAL|OOM|lowmemory|ImageDecoder|webp' /tmp/logcat-all.txt | tail -200 || true
+          mkdir -p out
+          cp /tmp/after-launch.png /tmp/logcat-all.txt /tmp/logcat-crash.txt /tmp/emu.log out/ 2>/dev/null || true
+          adb exec-out screencap -p > out/after-launch2.png || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: emu29
+          path: out/

@@ -80,15 +80,19 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        DENSITY = resources.displayMetrics.density
-        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(C.SHEET3))
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        edgeToEdge()
-
+        // Before anything touches the window: if the last launch died, show that trace instead.
         val trace = Crash.lastTrace(this)
         if (trace != null) {
             showCrashScreen(trace)
             return
+        }
+        DENSITY = resources.displayMetrics.density
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(C.SHEET3))
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        try {
+            edgeToEdge()
+        } catch (t: Throwable) {
+            Log.e(TAG, "edge-to-edge failed, keeping the default window", t)
         }
 
         ask = intent?.getStringExtra("ask")
