@@ -581,7 +581,7 @@ class MainActivity : Activity() {
             dpi(if (onHome) 6f else 15f), dpi(if (onHome) 1f else 6f)
         )
         capsuleView?.background = if (onHome)
-            RRDrawable(0x0AFFFFFF, radii4(dp(99f)), 0, 0f, 0x333C301C, dp(12f), dp(3f))
+            RRDrawable(0x00000000, radii4(dp(99f)), 0, 0f, 0x333C301C, dp(12f), dp(3f))
         else
             RRDrawable(0xFFFFFFFF.toInt(), radii4(dp(99f)), 0x121C1B17, dp(1f), 0x2E3C301C, dp(14f), dp(4f))
         (chatPill?.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
