@@ -20,6 +20,10 @@ jobs:
 
       - name: Create an Android 10 (API 29) AVD
         run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"; ls "$ANDROID_HOME" || true
+          TOOLS=$(dirname "$(find "$ANDROID_HOME" -name sdkmanager -type f | head -1)")
+          echo "cmdline-tools at $TOOLS"
+          export PATH="$TOOLS:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
           yes | sdkmanager --licenses > /dev/null 2>&1 || true
           sdkmanager --install "platform-tools" "system-images;android-29;default;x86_64" > /dev/null
           echo no | avdmanager create avd --force -n t29 --package "system-images;android-29;default;x86_64" --device pixel_2
