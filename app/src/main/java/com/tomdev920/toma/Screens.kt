@@ -471,8 +471,9 @@ class ChatScreen(private val act: MainActivity) : LinearLayout(act) {
         presenceDot.background = RRDrawable(C.DOT_ONLINE, radii4(dp(3f)))
         sub.addView(presenceDot, LinearLayout.LayoutParams(dpi(5f), dpi(5f)).apply { marginEnd = dpi(5f) })
         presence.text = "متصل دلوقتي"
-        presence.cssText(9.5f, 400, C.WHO_SUB, lineHeight = 1.25f)
-        presence.includeFontPadding = false
+        presence.cssText(9.5f, 400, C.WHO_SUB, lineHeight = 1.35f)
+        // keep the font padding: without it the descenders of «دلوقتي» get sliced off
+        presence.includeFontPadding = true
         presence.maxLines = 1
         presence.ellipsize = android.text.TextUtils.TruncateAt.END
         sub.addView(presence, lp(-2, -2))
@@ -490,7 +491,7 @@ class ChatScreen(private val act: MainActivity) : LinearLayout(act) {
         back.setOnClickListener { act.goHome() }
         whoRow.addView(back, LinearLayout.LayoutParams(dpi(30f), dpi(30f)))
         whoRow.setPadding(dpi(18f), 0, dpi(18f), 0)
-        band.addView(whoRow, FrameLayout.LayoutParams(-1, dpi(48f), Gravity.TOP))
+        band.addView(whoRow, FrameLayout.LayoutParams(-1, dpi(52f), Gravity.TOP))
 
         addView(band, lp(-1, dpi(252f)))
 

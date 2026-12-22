@@ -13,8 +13,8 @@ android {
         applicationId = "com.tomdev920.toma"
         minSdk = 28
         targetSdk = 34
-        versionCode = 44
-        versionName = "3.23"
+        versionCode = 45
+        versionName = "3.24"
     }
 
     signingConfigs {
@@ -72,3 +72,5 @@ android {
 // build stamp: 3.22 (43)
 
 // build stamp: 3.23 (44)
+
+// build stamp: 3.24 (45)
