@@ -650,11 +650,15 @@ class ChatScreen(private val act: MainActivity) : LinearLayout(act) {
         }
         square.addView(art, FrameLayout.LayoutParams(-1, -1))
 
+        // the veil sits on the easel's canvas only, so Toma stays crisp while it fills in
         val veil = View(act)
-        veil.background = RRDrawable(0xFFF4EDDC.toInt(), radii4(dp(14f)))
+        veil.background = RRDrawable(0xFFF7F1E2.toInt(), radii4(dp(3f)))
         veil.alpha = 0.82f
         drawVeil = veil
-        square.addView(veil, FrameLayout.LayoutParams(-1, -1))
+        square.addView(veil, FrameLayout.LayoutParams(dpi(44f), dpi(58f), Gravity.TOP or Gravity.START).apply {
+            leftMargin = dpi(128f)
+            topMargin = dpi(122f)
+        })
 
         box.addView(square, LinearLayout.LayoutParams(dpi(212f), dpi(212f)))
 
