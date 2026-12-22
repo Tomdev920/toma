@@ -46,6 +46,8 @@ class MainActivity : Activity() {
     private var showingCrashScreen = false
 
     private val facts = ArrayList<String>()
+    private var settings: SettingsScreen? = null
+    private var persona: String = PERSONA
 
     private var snap: String? = null
     private var ask: String? = null
@@ -134,6 +136,7 @@ class MainActivity : Activity() {
         wireInputs()
         loadThread()
         loadFacts()
+        persona = prefs().getString("prompt_v1", null)?.takeIf { it.isNotBlank() } ?: PERSONA
 
         root.viewTreeObserver.addOnGlobalLayoutListener {
             if (isFinishing || isDestroyed) return@addOnGlobalLayoutListener
@@ -221,6 +224,10 @@ class MainActivity : Activity() {
             super.onBackPressed()
             return
         }
+        if (settings?.visibility == View.VISIBLE) {
+            closeSettings()
+            return
+        }
         if (introOverlay != null) {
             introOverlay?.skip()
             return
@@ -255,6 +262,58 @@ class MainActivity : Activity() {
     }
 
     fun homeScreen(): HomeScreen = home
+
+    // ---------------------------------------------------------------- settings
+
+    fun openSettings() {
+        val s = settings ?: SettingsScreen(this).also {
+            settings = it
+            it.visibility = View.GONE
+            root.addView(it, FrameLayout.LayoutParams(-1, -1))
+        }
+        s.show(persona)
+        home.visibility = View.GONE
+        chat.visibility = View.GONE
+        off.visibility = View.GONE
+        s.visibility = View.VISIBLE
+        hideKeyboard()
+    }
+
+    fun closeSettings() {
+        settings?.visibility = View.GONE
+        home.visibility = View.VISIBLE
+        homeState("sleepy")
+        armIdle()
+    }
+
+    fun savePrompt(text: String) {
+        val v = text.trim()
+        if (v.isEmpty()) return
+        persona = v
+        try {
+            prefs().edit().putString("prompt_v1", v).apply()
+        } catch (e: Exception) {
+            Log.w(TAG, "savePrompt failed", e)
+        }
+        closeSettings()
+    }
+
+    fun confirmResetPrompt() {
+        android.app.AlertDialog.Builder(this)
+            .setTitle("رجّع البرومبت الأصلي؟")
+            .setMessage("اللي كتبته هيتمسح ويرجع نص توما الأصلي.")
+            .setPositiveButton("رجّع") { _, _ ->
+                persona = PERSONA
+                try {
+                    prefs().edit().remove("prompt_v1").apply()
+                } catch (e: Exception) {
+                    Log.w(TAG, "reset prompt failed", e)
+                }
+                settings?.show(PERSONA)
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
 
     private fun startIntro() {
         if (introOverlay != null || !::root.isInitialized) return
@@ -606,7 +665,7 @@ class MainActivity : Activity() {
             var ok = false
             var reply = ""
             try {
-                val body = JSONObject().put("prompt", text).put("system", PERSONA + memoryBlock()).toString()
+                val body = JSONObject().put("prompt", text).put("system", persona + memoryBlock()).toString()
                 val conn = URL(API).openConnection() as HttpURLConnection
                 conn.requestMethod = "POST"
                 conn.connectTimeout = 20000
@@ -754,6 +813,7 @@ class MainActivity : Activity() {
             "home-laugh" -> homeState("laugh")
             "home-work" -> homeState("work")
             "off" -> showOffline()
+            "settings" -> openSettings()
             else -> {
                 home.visibility = View.GONE
                 off.visibility = View.GONE
