@@ -34,21 +34,26 @@ jobs:
           set -x
           export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
           adb version
+          id
+          sudo chmod 666 /dev/kvm 2>/dev/null || true
+          ls -l /dev/kvm || true
           if [ -e /dev/kvm ]; then ACCEL=on; else ACCEL=off; fi
           echo "accel=$ACCEL"
           $ANDROID_HOME/emulator/emulator -avd t29 -no-window -no-audio -no-boot-anim -no-snapshot \
             -gpu swiftshader_indirect -memory 2048 -accel "$ACCEL" \
             -camera-back none -camera-front none > /tmp/emu.log 2>&1 &
+          sleep 25
+          echo "=== emulator startup log (first 25s)"; tail -30 /tmp/emu.log
           adb start-server
           adb wait-for-device || true
           ok=0
-          for i in $(seq 1 300); do
+          for i in $(seq 1 180); do
             b=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')
             if [ "$b" = "1" ]; then ok=1; echo "booted after $((i*5))s"; break; fi
             if [ $((i % 12)) -eq 0 ]; then echo "waiting $((i*5))s; emulator alive: $(pgrep -c qemu-system || true)"; fi
             sleep 5
           done
-          echo "=== emulator log tail"; tail -40 /tmp/emu.log
+          echo "=== emulator log tail"; tail -60 /tmp/emu.log
           if [ "$ok" != "1" ]; then echo "NEVER BOOTED"; exit 1; fi
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
