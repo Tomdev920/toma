@@ -168,11 +168,11 @@ fun chatInput(ctx: Context): EditText {
     e.hint = "اكتب رسالتك…"
     e.setHintTextColor(C.FAINT)
     e.setTextColor(C.INK)
-    e.cssText(12.5f, 400, C.INK)
+    e.cssText(13.5f, 400, C.INK)
     e.inputType = InputType.TYPE_CLASS_TEXT
     e.isSingleLine = true
     e.setPadding(dpi(14f), 0, 0, 0)
-    e.setTextSize(TypedValue.COMPLEX_UNIT_PX, dp(12.5f))
+    e.setTextSize(TypedValue.COMPLEX_UNIT_PX, dp(13.5f))
     e.gravity = Gravity.CENTER_VERTICAL or Gravity.START
     return e
 }
@@ -218,8 +218,8 @@ fun bubbleBackground(mine: Boolean): RRDrawable {
 fun bubble(ctx: Context, text: String, mine: Boolean): TextView {
     val t = TextView(ctx)
     t.text = text
-    t.cssText(12f, 400, if (mine) C.B_OUT_TEXT else C.B_IN_TEXT, lineHeight = 1.8f)
-    t.setPadding(dpi(13f), dpi(9f), dpi(13f), dpi(9f))
+    t.cssText(13.5f, 400, if (mine) C.B_OUT_TEXT else C.B_IN_TEXT, lineHeight = 1.8f)
+    t.setPadding(dpi(12f), dpi(9f), dpi(12f), dpi(9f))
     t.background = bubbleBackground(mine)
     t.textDirection = View.TEXT_DIRECTION_RTL
     return t
