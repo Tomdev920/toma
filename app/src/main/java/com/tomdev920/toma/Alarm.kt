@@ -232,6 +232,10 @@ class AlarmScreen(private val act: MainActivity) : LinearLayout(act) {
         listBox.removeAllViews()
         val items = AlarmStore.all(act).filter { it.enabled }.sortedBy { it.hour * 60 + it.minute }
         android.util.Log.i("TOMA_ALARM", "list rows=" + items.size)
+        android.util.Log.i("TOMA_ALARM", "store=" + AlarmStore.all(act).joinToString(";") {
+            "id=" + it.id + " " + String.format("%02d:%02d", it.hour, it.minute) + " dow=" + it.dow +
+                " on=" + it.enabled
+        })
         if (items.isEmpty()) {
             val empty = TextView(act).apply {
                 text = "مفيش منبهات متظبطة"

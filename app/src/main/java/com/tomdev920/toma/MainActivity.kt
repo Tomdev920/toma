@@ -1238,6 +1238,23 @@ class MainActivity : Activity() {
                 Log.i("TOMA_ALARM", "harness repeat alarm dow=" + item.dow + " at=" + r.at +
                     " exact=" + r.exact + " notify=" + r.notifyOk)
             }
+            "alarm-two-clean" -> {
+                // a clean store with exactly two alarms, one of them the 07:30 he cannot remove
+                AlarmNotifier.ensureChannel(this)
+                for (old in AlarmStore.all(this)) AlarmScheduler.cancel(this, old)
+                for (old in AlarmStore.all(this)) AlarmStore.remove(this, old.id)
+                val a = AlarmStore.add(this, 7, 30, "المنبه توما جمبك", -1)
+                AlarmScheduler.schedule(this, a)
+                val b = AlarmStore.add(this, 9, 15, "صحيني", -1)
+                AlarmScheduler.schedule(this, b)
+                openAlarm()
+                alarm?.refreshList()
+                Log.i("TOMA_ALARM", "harness clean ids=" + a.id + "," + b.id)
+            }
+            "alarm-page" -> {
+                openAlarm()
+                alarm?.refreshList()
+            }
             "alarm-two" -> {
                 // two alarms of different kinds, then the page that should list both
                 AlarmNotifier.ensureChannel(this)

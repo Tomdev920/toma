@@ -156,6 +156,22 @@ jobs:
           adb logcat -d -s TOMA_ALARM -v time > out/alarm-repeat.txt || true
           # P2: the Worker's day field must survive the parse
           adb logcat -c || true
+          # does شيل really delete? two alarms, drop the 07:30 one, then restart the app
+          adb logcat -c || true
+          adb shell 'am start -n com.tomdev920.toma/.MainActivity --es snap alarm-two-clean' || true
+          sleep 8
+          adb exec-out screencap -p > out/13-alarm-before.png || true
+          adb logcat -d -s TOMA_ALARM -v time > out/alarm-before.txt || true
+          adb shell input tap 612 1040 || true
+          sleep 4
+          adb exec-out screencap -p > out/14-alarm-after-tap.png || true
+          adb logcat -d -s TOMA_ALARM -v time > out/alarm-after-tap.txt || true
+          adb shell am force-stop com.tomdev920.toma || true
+          sleep 3
+          adb shell 'am start -n com.tomdev920.toma/.MainActivity --es snap alarm-page' || true
+          sleep 8
+          adb exec-out screencap -p > out/15-alarm-after-restart.png || true
+          adb logcat -d -s TOMA_ALARM -v time > out/alarm-after-restart.txt || true
           adb shell cmd statusbar collapse || true
           sleep 2
           adb shell 'am start -n com.tomdev920.toma/.MainActivity --es snap alarm-two' || true
