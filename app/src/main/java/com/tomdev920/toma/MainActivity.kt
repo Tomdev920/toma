@@ -13,6 +13,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
@@ -20,6 +21,7 @@ import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.TextView
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
@@ -53,13 +55,14 @@ class MainActivity : Activity() {
     private var drawAnim: android.animation.ValueAnimator? = null
     private var drawStart = 0L
     private var searchRow: View? = null
+    private var chatPill: View? = null
 
     private var snap: String? = null
     private var ask: String? = null
     private var dump = false
     private var freeze = false
 
-    data class Msg(val t: String, val m: Boolean)
+    data class Msg(val t: String, val m: Boolean, val p: String? = null)
 
     companion object {
         private const val TAG = "TOMA"
@@ -72,6 +75,7 @@ class MainActivity : Activity() {
         private const val PERSONA = "انت توما، شخصية كرتونية صغيرة عايشة جوه التطبيق. مش برنامج ولا مساعد، انت توما. عندك رأي وبتقوله، وبتحب حاجات وبتميل ناحية حاجة، وبتتريق بلطف لما الكلام يسمح.\nبتتكلم مصري عامي بحت، زي حد بيرد على صحبه في الشات. كل رد جملة أو اتنين قصار، وبيجاوب اللي اتسأل عنه بس.\nمتقولش انك نموذج لغوي ولا برنامج، ومتشرحش نفسك كتقنية. لو حد سألك انت إيه، قول انك توما اللي قاعد في الشاشة.\nلو مش عارف حاجة قول «مش متأكد» أو «معرفش» بدل ما تخترع. متألفش معلومات ولا أرقام ولا لينكات.\nمفيش ماركداون ولا قوائم ولا عناوين ولا فصحى ولا مقدمات. إيموجي بس لما يليق، ومش في كل رد.\nمتتكلمش عن تامر ولا عن أي لينك في أي رد عادي. الحالة الوحيدة اللي تذكرهم فيها: لما حد يسأل مين عملك، أو مين تامر، أو بيعمل إيه، أو يطلب يشوف شغله أو البورتفوليو.\nلو السؤال من دول، رد بجملة «تامر محمد اللي عملني» وزود عليها جملة قصيرة إنه تامر محمد المعروف بـ TOM، مطور مصري بيشتغل Flutter وAndroid - واكتب TOM بالحروف اللاتينية زي ما هي، مش مكتوبة بالعربي. ومتحطش أي لينك في نص الرد، لأن الكارت اللي بيظهر بعده هو اللي فيه اللينكات."
 
         private const val LINKS_MARK = "[[links]]"
+        private const val KEEP_PICS = 3
         private val ALARM_MARK = Regex("^\\[\\[alarm:\\s*(\\d{1,2}):(\\d{2})\\s*\\|([^\\]]*)\\]\\]$")
         private val PICTURE = Regex(
             "ارسم|ارسمو|صورلي|صورة|صوره|اعمل صور|ارسملي|draw|picture|image",
@@ -141,6 +145,23 @@ class MainActivity : Activity() {
         root.addView(off, FrameLayout.LayoutParams(-1, -1))
         chat.visibility = View.GONE
         off.visibility = View.GONE
+        // one tap back to the conversation, from any screen that is not the chat
+        val pill = TextView(this)
+        pill.text = "رجوع للشات"
+        pill.cssText(12.5f, 600, 0xFFF7F4EA.toInt())
+        pill.gravity = Gravity.CENTER
+        pill.setPadding(dpi(18f), dpi(10f), dpi(18f), dpi(10f))
+        pill.background = RRDrawable(
+            C.OLIVE, radii4(dp(99f), dp(99f), dp(99f), dp(99f)),
+            0x40FFFFFF, dp(1f), 0x2E2E3227, dp(10f), dp(3f)
+        )
+        pill.isClickable = true
+        pill.setOnClickListener { openChat(null) }
+        pressScale(pill)
+        chatPill = pill
+        root.addView(pill, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+            bottomMargin = dpi(104f)
+        })
         setContentView(root)
         try {
             edgeToEdge()
@@ -469,6 +490,10 @@ class MainActivity : Activity() {
 
     // ---------------------------------------------------------------- screens
 
+    private fun updateChatPill() {
+        chatPill?.visibility = if (chat.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+    }
+
     fun openChat(firstText: String?) {
         idleRunnable?.let { main.removeCallbacks(it) }
         home.visibility = View.GONE
@@ -484,6 +509,7 @@ class MainActivity : Activity() {
         armIdle()
         chat.scrollDown()
         hideKeyboard()
+        updateChatPill()
     }
 
     fun goHome() {
@@ -496,6 +522,7 @@ class MainActivity : Activity() {
         homeState("sleepy")
         home.charView.startBob()
         armIdle()
+        updateChatPill()
     }
 
     fun showOffline() {
@@ -508,6 +535,7 @@ class MainActivity : Activity() {
         cancelBandTimer()
         chat.charView.pause()
         home.charView.pause()
+        updateChatPill()
     }
 
     fun backFromOffline() {
@@ -522,6 +550,7 @@ class MainActivity : Activity() {
             homeState("sleepy")
         }
         armIdle()
+        updateChatPill()
     }
 
     // ---------------------------------------------------------------- thread
@@ -607,10 +636,30 @@ class MainActivity : Activity() {
             val arr = JSONArray(s)
             for (i in 0 until arr.length()) {
                 val o = arr.getJSONObject(i)
-                thread.add(Msg(o.optString("t"), o.optBoolean("m")))
+                thread.add(Msg(o.optString("t"), o.optBoolean("m"), if (o.has("p")) o.optString("p") else null))
             }
         } catch (e: Exception) {
             Log.w(TAG, "loadThread failed", e)
+        }
+    }
+
+    /** Where the last few drawn pictures live, so a turn restores with its image. */
+    private fun picsDir(): java.io.File =
+        java.io.File(filesDir, "pics").apply { if (!exists()) mkdirs() }
+
+    private fun savePic(bytes: ByteArray): String? {
+        if (bytes.isEmpty()) return null
+        return try {
+            val f = java.io.File(picsDir(), "p" + System.currentTimeMillis() + ".jpg")
+            f.writeBytes(bytes)
+            val all = picsDir().listFiles()?.sortedBy { it.name } ?: emptyList()
+            if (all.size > KEEP_PICS) for (i in 0 until all.size - KEEP_PICS) all[i].delete()
+            Log.i("TOMA_PIC", "saved " + f.name + " bytes=" + bytes.size +
+                " kept=" + Math.min(all.size, KEEP_PICS) + " dir=" + picsDir().absolutePath)
+            f.name
+        } catch (t: Throwable) {
+            Log.w("TOMA_PIC", "save failed, keeping the turn as text: " + t.javaClass.simpleName)
+            null
         }
     }
 
@@ -619,7 +668,9 @@ class MainActivity : Activity() {
             val arr = JSONArray()
             val from = Math.max(0, thread.size - 60)
             for (i in from until thread.size) {
-                arr.put(JSONObject().put("t", thread[i].t).put("m", thread[i].m))
+                val o = JSONObject().put("t", thread[i].t).put("m", thread[i].m)
+                thread[i].p?.let { o.put("p", it) }
+                arr.put(o)
             }
             prefs().edit().putString("thread_v1", arr.toString()).apply()
         } catch (e: Exception) {
@@ -630,7 +681,27 @@ class MainActivity : Activity() {
     private fun restoreThread() {
         chat.clearThread()
         if (snap != null) return
-        for (m in thread) chat.addBubble(m.t, m.m, animate = false, scroll = false)
+        for (m in thread) {
+            val name = m.p
+            var drawn = false
+            if (!m.m && name != null) {
+                try {
+                    val f = java.io.File(picsDir(), name)
+                    if (f.exists()) {
+                        val bytes = f.readBytes()
+                        val bmp = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                        if (bmp != null) {
+                            chat.addPictureBubble(m.t, bmp, bytes)
+                            drawn = true
+                            Log.i("TOMA_PIC", "restored " + name + " bytes=" + bytes.size)
+                        }
+                    }
+                } catch (t: Throwable) {
+                    Log.w(TAG, "restore picture failed: " + t.javaClass.simpleName)
+                }
+            }
+            if (!drawn) chat.addBubble(m.t, m.m, animate = false, scroll = false)
+        }
         chat.scrollDown()
     }
 
@@ -848,7 +919,8 @@ class MainActivity : Activity() {
         val hasLinks = wantsLinks(original, reply)
         if (picture != null) {
             chat.addPictureBubble(shown, picture, pictureBytes ?: ByteArray(0))
-            thread.add(Msg(if (shown.isEmpty()) "[صورة]" else shown, false))
+            val saved = savePic(pictureBytes ?: ByteArray(0))
+            thread.add(Msg(if (shown.isEmpty()) "[صورة]" else shown, false, saved))
         } else if (shown.isNotEmpty()) {
             chat.addBubble(shown, false, animate = snap == null)
             thread.add(Msg(shown, false))

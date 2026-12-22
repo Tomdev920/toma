@@ -111,6 +111,14 @@ jobs:
           adb exec-out screencap -p > out/8-picture.png || true
           sleep 14
           adb exec-out screencap -p > out/8b-picture.png || true
+          # kill the app outright and come back: the drawn picture must still be in its bubble
+          adb logcat -d -s TOMA_PIC -v time > out/pics-save.txt || true
+          adb shell am force-stop com.tomdev920.toma || true
+          sleep 3
+          adb shell 'am start -n com.tomdev920.toma/.MainActivity --es ask "لسه فاكر الصورة؟"' || true
+          sleep 14
+          adb exec-out screencap -p > out/8c-picture-restored.png || true
+          adb logcat -d -s TOMA_PIC -v time > out/pics-restore.txt || true
           adb logcat -c || true
           adb shell 'am start -n com.tomdev920.toma/.MainActivity --es snap alarm-soon' || true
           sleep 80
