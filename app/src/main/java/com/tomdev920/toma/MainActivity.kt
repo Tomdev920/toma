@@ -465,8 +465,10 @@ class MainActivity : Activity() {
 
     private fun bandHeight(kb: Boolean): Float {
         val h = resources.displayMetrics.heightPixels / DENSITY
-        return if (kb) Math.min(176f, Math.max(132f, 0.26f * h))
-        else Math.min(252f, Math.max(208f, 0.38f * h))
+        // The band keeps its full height when the keyboard is up. Shrinking it clipped the
+        // character, and fixing that by scaling the character made the video look soft - so
+        // the character is left alone and the thread simply gets the shorter space instead.
+        return Math.min(252f, Math.max(208f, 0.38f * h))
     }
 
     // ---------------------------------------------------------------- inputs

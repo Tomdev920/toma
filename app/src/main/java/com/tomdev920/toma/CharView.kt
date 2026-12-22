@@ -301,14 +301,8 @@ class CharView(context: Context) : View(context) {
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
         // keep the whole figure inside the slot, hair and creeper included
-        // With a ceiling, the figure is laid out in a virtual box of that height placed at the
-        // middle of the view - exactly where the old fixed-height view put it - and only shrinks
-        // when the view itself is shorter than the box (keyboard up).
-        val cap = if (capHeightDp > 0f) dp(capHeightDp) else Float.MAX_VALUE
-        val boxH = Math.min(h, cap)
-        val boxTop = (h - boxH) / 2f
-        val r = fitIn(computeRect(w, boxH, d), w, boxH)
-        r.offset(0f, boxTop)
+        // drawn exactly as before: the view's own size, no extra scaling
+        val r = fitIn(computeRect(w, h, d), w, h)
         tmpRect.set(r)
         if (r.width() <= 0f || r.height() <= 0f) return
         val iw = d.intrinsicWidth.toFloat()
