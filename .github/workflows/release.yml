@@ -41,7 +41,7 @@ jobs:
           name: TOMA APK
           body: |
             TOMA, the Tom chat prototype as a native Kotlin Android app.
-            Signed release build, versionName 2.1 (versionCode 12), minSdk 28, targetSdk 34.
+            Signed release build, versionName 2.2 (versionCode 13), minSdk 28, targetSdk 34.
             Signed with a different key than the earlier debug build, so uninstall the debug
             copy before installing this one.
           files: app/build/outputs/apk/release/*.apk

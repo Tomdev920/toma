@@ -554,8 +554,32 @@ class ChatScreen(private val act: MainActivity) : LinearLayout(act) {
         if (scroll) scrollDown()
     }
 
+    /** Long-press a bubble: نسخ always, حذف only on his own. Text here is already marker-free. */
+    private fun bubbleMenu(v: View, text: String, mine: Boolean) {
+        val items = if (mine) arrayOf("نسخ", "حذف") else arrayOf("نسخ")
+        android.app.AlertDialog.Builder(act)
+            .setItems(items) { _, which ->
+                if (which == 0) {
+                    try {
+                        val cm = act.getSystemService(Context.CLIPBOARD_SERVICE)
+                            as android.content.ClipboardManager
+                        cm.setPrimaryClip(android.content.ClipData.newPlainText("TOMA", text))
+                    } catch (t: Throwable) {
+                        // nothing to do about the clipboard failing
+                    }
+                } else {
+                    (v.parent as? View)?.visibility = View.GONE
+                }
+            }
+            .show()
+    }
+
     fun addBubble(text: String, mine: Boolean, animate: Boolean = true, scroll: Boolean = true) {
         val b = bubble(act, text, mine)
+        b.setOnLongClickListener {
+            bubbleMenu(b, text, mine)
+            true
+        }
         val row = bubbleRow(act, b, mine)
         row.layoutParams = LinearLayout.LayoutParams(-1, -2)
         if (animate) {
