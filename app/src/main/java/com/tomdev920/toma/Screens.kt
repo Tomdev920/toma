@@ -646,13 +646,9 @@ class ChatScreen(private val act: MainActivity) : LinearLayout(act) {
         val square = FrameLayout(act)
         val art = ImageView(act)
         art.scaleType = ImageView.ScaleType.FIT_CENTER
-        try {
-            act.assets.open("easel.png").use { st ->
-                val bmp = android.graphics.BitmapFactory.decodeStream(st)
-                if (bmp != null) art.setImageDrawable(android.graphics.drawable.BitmapDrawable(resources, bmp))
-            }
-        } catch (t: Throwable) {
-            // the still is optional; the box stays cream
+        // the easel still is ~1MB: decode it once for the whole process, not per bubble
+        Bitmaps.easel(act)?.let { bmp ->
+            art.setImageDrawable(android.graphics.drawable.BitmapDrawable(resources, bmp))
         }
         square.addView(art, FrameLayout.LayoutParams(-1, -1))
 

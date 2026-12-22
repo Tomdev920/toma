@@ -19,11 +19,8 @@ class RoundFace(ctx: android.content.Context) : View(ctx) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
     init {
-        try {
-            ctx.assets.open("face.png").use { bmp = BitmapFactory.decodeStream(it) }
-        } catch (t: Throwable) {
-            bmp = null
-        }
+        // one decode for the whole process, shared by every avatar and the header
+        bmp = Bitmaps.face(ctx)
     }
 
     override fun onDraw(canvas: Canvas) {
