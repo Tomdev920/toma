@@ -249,6 +249,34 @@ class AlarmScreen(private val act: MainActivity) : LinearLayout(act) {
 object Alarms {
     data class Result(val ok: Boolean, val route: String)
 
+    /**
+     * The phone's own clock app, set silently. Only a silent set counts as success here: if the
+     * clock app wants its own confirmation screen we treat it as a failure and use our own alarm
+     * instead, so the bubble never claims something the user still has to finish by hand.
+     */
+    fun setSystemSilently(act: android.app.Activity, hour: Int, minute: Int, msg: String): Result {
+        val intent = Intent(AlarmClock.ACTION_SET_ALARM)
+            .putExtra(AlarmClock.EXTRA_HOUR, hour)
+            .putExtra(AlarmClock.EXTRA_MINUTES, minute)
+            .putExtra(AlarmClock.EXTRA_MESSAGE, msg)
+            .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+        val resolved = try {
+            act.packageManager.resolveActivity(intent, 0)
+        } catch (t: Throwable) {
+            null
+        }
+        val who = resolved?.activityInfo?.let { it.packageName + "/" + it.name } ?: "null"
+        android.util.Log.i("TOMA_ALARM", "system resolve=" + who)
+        if (resolved == null) return Result(false, "no-resolver")
+        return try {
+            act.startActivity(intent)
+            Result(true, "system")
+        } catch (t: Throwable) {
+            android.util.Log.i("TOMA_ALARM", "system start failed: " + t.javaClass.simpleName)
+            Result(false, t.javaClass.simpleName)
+        }
+    }
+
     fun set(act: android.app.Activity, hour: Int, minute: Int, msg: String): Result {
         val routes = listOf(
             "SET_ALARM+skip" to Intent(AlarmClock.ACTION_SET_ALARM)

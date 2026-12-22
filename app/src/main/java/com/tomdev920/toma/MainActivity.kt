@@ -765,16 +765,25 @@ class MainActivity : Activity() {
                 h != null && mi != null && h in 0..23 && mi in 0..59
             if (okTime && h != null && mi != null) {
                 val what = am.groupValues[3].trim().ifEmpty { "المنبه توما جمبك" }
-                AlarmNotifier.ensureChannel(this)
-                val item = AlarmStore.add(this, h, mi, what)
-                val r = AlarmScheduler.schedule(this, item)
+                // The phone's clock app first, ours as the fallback.
+                val sysR = Alarms.setSystemSilently(this, h, mi, what)
+                if (sysR.ok) {
+                    Log.i("TOMA_ALARM_ROUTE", "system")
+                    Log.i("TOMA_ALARM", "chat alarm " + hh + ":" + mm + " route=system")
+                    alarmLine = String.format("المنبه اتظبط %02d:%02d في ساعة الموبايل", h, mi)
+                } else {
+                    Log.i("TOMA_ALARM_ROUTE", "inapp")
+                    AlarmNotifier.ensureChannel(this)
+                    val item = AlarmStore.add(this, h, mi, what)
+                    val r = AlarmScheduler.schedule(this, item)
                 Log.i("TOMA_ALARM", "chat alarm " + hh + ":" + mm + " at=" + r.at +
                     " exact=" + r.exact + " notify=" + r.notifyOk + " label=" + what)
-                alarmLine = when {
-                    r.at <= 0L -> "مقدرتش أظبط المنبه على الموبايل ده."
-                    !r.notifyOk -> "الإشعارات مقفولة في الإعدادات، المنبه مش هيظهر غير لما تفتحها."
-                    !r.exact -> String.format("المنبه اتظبط %02d:%02d، وممكن يتأخر شوية.", h, mi)
-                    else -> String.format("المنبه اتظبط %02d:%02d", h, mi)
+                    alarmLine = when {
+                        r.at <= 0L -> "مقدرتش أظبط المنبه على الموبايل ده."
+                        !r.notifyOk -> "الإشعارات مقفولة في الإعدادات، المنبه مش هيظهر غير لما تفتحها."
+                        !r.exact -> String.format("المنبه اتظبط %02d:%02d، وممكن يتأخر شوية.", h, mi)
+                        else -> String.format("المنبه اتظبط %02d:%02d", h, mi)
+                    }
                 }
             } else {
                 Log.i("TOMA_ALARM", "marker rejected, not a 24h HH:MM: " + hh + ":" + mm)
