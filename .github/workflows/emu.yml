@@ -158,6 +158,8 @@ jobs:
           adb logcat -c || true
           # does شيل really delete? two alarms, drop the 07:30 one, then restart the app
           adb logcat -c || true
+          adb shell cmd statusbar collapse || true
+          sleep 2
           adb shell 'am start -n com.tomdev920.toma/.MainActivity --es snap alarm-two-clean' || true
           sleep 8
           adb exec-out screencap -p > out/13-alarm-before.png || true
