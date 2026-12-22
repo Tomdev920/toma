@@ -1,0 +1,36 @@
+name: release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Assemble debug APK
+        run: gradle assembleDebug --no-daemon
+      - name: Report the APK
+        run: |
+          ls -l app/build/outputs/apk/debug/
+          echo "bytes=$(stat -c%s app/build/outputs/apk/debug/app-debug.apk)"
+          grep -E 'versionCode|versionName' app/build.gradle.kts
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-latest
+          name: TOMA APK
+          body: |
+            TOMA, the Tom chat prototype as a native Kotlin Android app.
+            Debug APK, versionName 1.0 (versionCode 1), minSdk 28, targetSdk 34.
+            Not yet run on an emulator or a device: install it and look.
+          files: app/build/outputs/apk/debug/app-debug.apk
