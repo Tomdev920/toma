@@ -299,9 +299,10 @@ class HomeScreen(private val act: MainActivity) : LinearLayout(act) {
         private set
     private val chipViews = ArrayList<TextView>()
 
+    private var topInset = 0
+
     init {
         orientation = VERTICAL
-        addView(statusRow(act, C.STATUS_HOME, C.BAT_HOME), lp(-1, dpi(34f)))
 
         val top = FrameLayout(act)
         val mark = TextView(act).apply {
@@ -377,6 +378,13 @@ class HomeScreen(private val act: MainActivity) : LinearLayout(act) {
         addView(homeIndicator(act), lp(-1, dpi(24f)))
     }
 
+    fun applyTopInset(px: Int) {
+        if (px == topInset) return
+        topInset = px
+        setPadding(0, px, 0, 0)
+        requestLayout()
+    }
+
     private fun chipBg(on: Boolean): RRDrawable =
         if (on) RRDrawable(C.DARK, radii4(dp(99f)), C.DARK, dp(1f))
         else RRDrawable(C.CHIP_BG, radii4(dp(99f)), C.CHIP_BORDER, dp(1f))
@@ -405,14 +413,13 @@ class ChatScreen(private val act: MainActivity) : LinearLayout(act) {
     private val bandShadow = View(act)
     var bandHeightDp = 252f
         private set
+    private var topInset = 0
 
     init {
         orientation = VERTICAL
 
-        addView(statusRow(act, C.STATUS_CHAT, C.BAT_CHAT), lp(-1, dpi(34f)))
-
         // .band
-        band.setPadding(0, dpi(34f), 0, 0)
+        band.setPadding(0, topInset, 0, 0)
         band.background = VGradientDrawable(intArrayOf(C.BAND1, C.BAND2, C.BAND3), floatArrayOf(0f, 0.58f, 1f))
 
         bandShadow.background = EllipseGlowDrawable(56, 64, 44, 0.30f, 0.12f, 0.46f)
@@ -483,13 +490,21 @@ class ChatScreen(private val act: MainActivity) : LinearLayout(act) {
     }
 
     fun applyBandHeight(h: Float) {
-        if (Math.abs(h - bandHeightDp) < 0.01f) return
         bandHeightDp = h
-        (band.layoutParams as LinearLayout.LayoutParams).height = dpi(h + 34f)
+        val total = h + topInset / DENSITY
+        (band.layoutParams as LinearLayout.LayoutParams).height = topInset + dpi(total)
         band.requestLayout()
         val slotLp = bandSlot.layoutParams as FrameLayout.LayoutParams
-        slotLp.height = dpi(h + 34f - 76f)
+        slotLp.height = topInset + dpi(total - 76f)
         bandSlot.requestLayout()
+    }
+
+    /** The band runs edge to edge behind the real status bar; its content starts below it. */
+    fun applyTopInset(px: Int) {
+        if (px == topInset) return
+        topInset = px
+        band.setPadding(0, topInset, 0, 0)
+        applyBandHeight(bandHeightDp)
     }
 
     fun setPresenceTyping(typing: Boolean) {
