@@ -62,6 +62,10 @@ class CharView(context: Context) : View(context) {
     private var popAnim: ValueAnimator? = null
     var freeze = false
 
+    /** When set, the slot is this wide (in dp) and centred in the view, so the figure can
+     *  overflow its stage exactly like the page's unclipped <img> instead of being cut. */
+    var slotWidthDp: Float = -1f
+
     private val tmpRect = RectF()
 
     init {
@@ -143,11 +147,13 @@ class CharView(context: Context) : View(context) {
     fun currentRect(): RectF = tmpRect
 
     private fun computeRect(w: Float, h: Float, d: Drawable): RectF {
+        val slotW = if (slotWidthDp > 0f) dp(slotWidthDp) else w
+        val slotLeft = (w - slotW) / 2f
         if (isClip) {
             val m = Clips.META[kind] ?: return RectF(0f, 0f, 0f, 0f)
             val s = h / (m.frameH * m.h)
             val drawW = m.frameW * s
-            val frameLeft = w / 2f - m.cx * drawW
+            val frameLeft = slotLeft + slotW / 2f - m.cx * drawW
             val frameTop = h - m.frameH * s * (1f - m.bottomGap)
             return RectF(
                 frameLeft + m.cropX * s,
@@ -162,7 +168,8 @@ class CharView(context: Context) : View(context) {
         if (iw <= 0f || ih <= 0f) return RectF(0f, 0f, 0f, 0f)
         val dh = h * k
         val dw = dh * iw / ih
-        return RectF((w - dw) / 2f, h - dh, (w + dw) / 2f, h)
+        val cx = slotLeft + slotW / 2f
+        return RectF(cx - dw / 2f, h - dh, cx + dw / 2f, h)
     }
 
     override fun onDraw(canvas: Canvas) {

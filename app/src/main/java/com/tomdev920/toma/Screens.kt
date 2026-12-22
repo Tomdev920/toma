@@ -328,8 +328,10 @@ class HomeScreen(private val act: MainActivity) : LinearLayout(act) {
         stage.addView(shadow, FrameLayout.LayoutParams(dpi(140f), dpi(17f), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
             bottomMargin = -dpi(5f)
         })
-        stage.addView(charView, FrameLayout.LayoutParams(-1, -1))
         hero.addView(stage, FrameLayout.LayoutParams(dpi(252f), dpi(302f), Gravity.CENTER))
+        charView.slotWidthDp = 252f
+        hero.addView(charView, FrameLayout.LayoutParams(-1, dpi(302f), Gravity.CENTER))
+        hero.clipChildren = false
         addView(hero, lp(-1, 0, 1f))
 
         // .copy
