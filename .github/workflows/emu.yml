@@ -30,6 +30,7 @@ jobs:
           echo "--- avd created"; ls ~/.android/avd || true
 
       - name: Boot it, install the published APK, launch, collect the log
+        timeout-minutes: 13
         run: |
           set -x
           export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
@@ -45,7 +46,7 @@ jobs:
           sleep 25
           echo "=== emulator startup log (first 25s)"; tail -30 /tmp/emu.log
           adb start-server
-          adb wait-for-device || true
+          timeout 90 adb wait-for-device || true
           ok=0
           for i in $(seq 1 180); do
             b=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')
