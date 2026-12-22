@@ -177,7 +177,7 @@ class MainActivity : Activity() {
         unreadBadge = badge
         chatPill = capsule
         root.addView(capsule, FrameLayout.LayoutParams(-2, dpi(48f), Gravity.BOTTOM or Gravity.RIGHT).apply {
-            bottomMargin = dpi(92f)
+            bottomMargin = dpi(120f)
             rightMargin = dpi(16f)
         })
         setContentView(root)
