@@ -66,7 +66,7 @@ class MainActivity : Activity() {
         private const val PERSONA = "انت توما، شخصية كرتونية صغيرة عايشة جوه التطبيق. مش برنامج ولا مساعد، انت توما. عندك رأي وبتقوله، وبتحب حاجات وبتميل ناحية حاجة، وبتتريق بلطف لما الكلام يسمح.\nبتتكلم مصري عامي بحت، زي حد بيرد على صحبه في الشات. كل رد جملة أو اتنين قصار، وبيجاوب اللي اتسأل عنه بس.\nمتقولش انك نموذج لغوي ولا برنامج، ومتشرحش نفسك كتقنية. لو حد سألك انت إيه، قول انك توما اللي قاعد في الشاشة.\nلو مش عارف حاجة قول «مش متأكد» أو «معرفش» بدل ما تخترع. متألفش معلومات ولا أرقام ولا لينكات.\nمفيش ماركداون ولا قوائم ولا عناوين ولا فصحى ولا مقدمات. إيموجي بس لما يليق، ومش في كل رد.\nمتتكلمش عن تامر ولا عن أي لينك في أي رد عادي. الحالة الوحيدة اللي تذكرهم فيها: لما حد يسأل مين عملك، أو مين تامر، أو بيعمل إيه، أو يطلب يشوف شغله أو البورتفوليو.\nلو السؤال من دول، رد بجملة «تامر محمد اللي عملني» وزود عليها جملة قصيرة إنه تامر محمد المعروف بـ TOM، مطور مصري بيشتغل Flutter وAndroid - واكتب TOM بالحروف اللاتينية زي ما هي، مش مكتوبة بالعربي. ومتحطش أي لينك في نص الرد، لأن الكارت اللي بيظهر بعده هو اللي فيه اللينكات."
 
         private const val LINKS_MARK = "[[links]]"
-        private val ALARM_MARK = Regex("\\[\\[alarm:\\s*(\\d{1,2}):(\\d{2})\\s*\\|([^\\]]*)\\]\\]")
+        private val ALARM_MARK = Regex("^\\[\\[alarm:\\s*(\\d{1,2}):(\\d{2})\\s*\\|([^\\]]*)\\]\\]$")
         private val PICTURE = Regex(
             "ارسم|ارسمو|صورلي|صورة|صوره|اعمل صور|ارسملي|draw|picture|image",
             RegexOption.IGNORE_CASE
@@ -701,17 +701,27 @@ class MainActivity : Activity() {
 
         var shown = reply.replace(LINKS_MARK, "").trimEnd()
         var alarmLine: String? = null
-        val am = ALARM_MARK.find(shown)
+        // The marker is only the marker when it is the final line, and the time must be exactly
+        // HH:MM on a 24-hour clock. Anything else is dropped from the text and never fired.
+        val lastLine = shown.lines().lastOrNull()?.trim() ?: ""
+        val am = ALARM_MARK.find(lastLine)
         if (am != null) {
-            shown = shown.replace(am.value, "").trimEnd()
-            val h = am.groupValues[1].toIntOrNull()
-            val mi = am.groupValues[2].toIntOrNull()
-            val what = am.groupValues[3].trim().ifEmpty { "المنبه توما جمبك" }
-            if (h != null && mi != null && h in 0..23 && mi in 0..59) {
+            shown = shown.lines().dropLast(1).joinToString("\n").trimEnd()
+            val hh = am.groupValues[1]
+            val mm = am.groupValues[2]
+            val h = hh.toIntOrNull()
+            val mi = mm.toIntOrNull()
+            val strict = Regex("^\\d{2}$")
+            val okTime = strict.matches(hh) && strict.matches(mm) &&
+                h != null && mi != null && h in 0..23 && mi in 0..59
+            if (okTime && h != null && mi != null) {
+                val what = am.groupValues[3].trim().ifEmpty { "المنبه توما جمبك" }
                 val r = Alarms.set(this, h, mi, what)
-                Log.i("TOMA_ALARM", "chat alarm " + h + ":" + mi + " ok=" + r.ok + " route=" + r.route)
+                Log.i("TOMA_ALARM", "chat alarm " + hh + ":" + mm + " ok=" + r.ok + " route=" + r.route)
                 alarmLine = if (r.ok) String.format("المنبه اتظبط %02d:%02d", h, mi)
                 else "مش عارف أظبط المنبه على الموبايل ده."
+            } else {
+                Log.i("TOMA_ALARM", "marker rejected, not a 24h HH:MM: " + hh + ":" + mm)
             }
         }
         val hasLinks = wantsLinks(original, reply)

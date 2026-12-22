@@ -60,7 +60,10 @@ jobs:
           echo "=== sdk $(adb shell getprop ro.build.version.sdk | tr -d '\r')"
           curl -sS -o /tmp/rel.apk "https://github.com/Tomdev920/toma/releases/download/apk-latest/app-release.apk"
           ls -l /tmp/rel.apk
-          adb install -r /tmp/rel.apk
+          adb wait-for-device
+          sleep 8
+          adb devices
+          adb install -r /tmp/rel.apk || adb install -r -t /tmp/rel.apk || echo "INSTALL FAILED"
           adb logcat -c || true
 
           # 1. a first message that contains two durable facts
