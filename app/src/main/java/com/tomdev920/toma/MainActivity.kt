@@ -46,6 +46,7 @@ class MainActivity : Activity() {
     private var showingCrashScreen = false
 
     private val facts = ArrayList<String>()
+    private var alarm: AlarmScreen? = null
 
     private var snap: String? = null
     private var ask: String? = null
@@ -221,6 +222,10 @@ class MainActivity : Activity() {
             super.onBackPressed()
             return
         }
+        if (alarm?.visibility == View.VISIBLE) {
+            closeAlarm()
+            return
+        }
         if (introOverlay != null) {
             introOverlay?.skip()
             return
@@ -255,6 +260,28 @@ class MainActivity : Activity() {
     }
 
     fun homeScreen(): HomeScreen = home
+
+    // ---------------------------------------------------------------- alarm
+
+    fun openAlarm() {
+        val a = alarm ?: AlarmScreen(this).also {
+            alarm = it
+            it.visibility = View.GONE
+            root.addView(it, FrameLayout.LayoutParams(-1, -1))
+        }
+        home.visibility = View.GONE
+        chat.visibility = View.GONE
+        off.visibility = View.GONE
+        a.visibility = View.VISIBLE
+        hideKeyboard()
+    }
+
+    fun closeAlarm() {
+        alarm?.visibility = View.GONE
+        home.visibility = View.VISIBLE
+        homeState("sleepy")
+        armIdle()
+    }
 
     private fun startIntro() {
         if (introOverlay != null || !::root.isInitialized) return
@@ -760,6 +787,7 @@ class MainActivity : Activity() {
             "home-laugh" -> homeState("laugh")
             "home-work" -> homeState("work")
             "off" -> showOffline()
+            "alarm" -> openAlarm()
             else -> {
                 home.visibility = View.GONE
                 off.visibility = View.GONE

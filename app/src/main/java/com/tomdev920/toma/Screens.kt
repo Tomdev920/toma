@@ -19,7 +19,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 
-private fun lp(w: Int, h: Int, weight: Float = 0f): LinearLayout.LayoutParams =
+internal fun lp(w: Int, h: Int, weight: Float = 0f): LinearLayout.LayoutParams =
     LinearLayout.LayoutParams(w, h, weight)
 
 private fun margins(lp: ViewGroup.MarginLayoutParams, l: Float, t: Float, r: Float, b: Float) {
@@ -139,7 +139,7 @@ class TypingDotsView(ctx: Context) : View(ctx) {
 }
 
 /** The 30x30 round button used for the home menu and the chat back arrow. */
-private fun roundButton(ctx: Context, bg: Int, border: Int, borderW: Float, icon: View): FrameLayout {
+internal fun roundButton(ctx: Context, bg: Int, border: Int, borderW: Float, icon: View): FrameLayout {
     val b = FrameLayout(ctx)
     b.background = RRDrawable(bg, radii4(dp(15f)), border, dp(borderW))
     b.addView(icon, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
@@ -315,6 +315,8 @@ class HomeScreen(private val act: MainActivity) : LinearLayout(act) {
         markView = mark
         top.addView(mark, FrameLayout.LayoutParams(-2, -2, Gravity.START or Gravity.CENTER_VERTICAL))
         val menu = roundButton(act, C.CHIP_BG, C.LINE, 1f, menuIcon(act))
+        menu.setOnClickListener { act.openAlarm() }
+        pressScale(menu)
         top.addView(menu, FrameLayout.LayoutParams(dpi(30f), dpi(30f), Gravity.END or Gravity.CENTER_VERTICAL))
         top.setPadding(dpi(24f), 0, dpi(24f), 0)
         addView(top, lp(-1, dpi(44f)))
