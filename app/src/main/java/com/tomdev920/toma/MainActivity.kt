@@ -280,6 +280,12 @@ class MainActivity : Activity() {
                 chat.applyBandHeight(bandHeight(ime > 0))
                 if (ime > 0) chat.scrollDown()
             }
+            // the ime inset is the reliable signal; the height guess misses it with ADJUST_NOTHING
+            if ((ime > 0) != kbState) {
+                kbState = ime > 0
+                home.setCompact(kbState)
+                chat.applyBandHeight(bandHeight(kbState))
+            }
             insets
         }
         root.requestApplyInsets()
