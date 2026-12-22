@@ -476,6 +476,7 @@ class MainActivity : Activity() {
         }
         armIdle()
         chat.scrollDown()
+        hideKeyboard()
     }
 
     fun goHome() {
@@ -937,6 +938,14 @@ class MainActivity : Activity() {
             "off" -> showOffline()
             "alarm" -> openAlarm()
             "picture" -> openChat("ارسملي قطة صغيرة قاعدة على كرسي")
+            "studio" -> {
+                openChat(null)
+                chat.addBubble("ارسملي قطة صغيرة قاعدة على كرسي", true, animate = false)
+                drawingRow = chat.addDrawingBubble()
+                chat.setDrawProgress(0.55f)
+                chat.setDrawLabel("لسه شوية...")
+                chat.scrollDown()
+            }
             "alarm-soon" -> {
                 AlarmNotifier.ensureChannel(this)
                 val cal = java.util.Calendar.getInstance()
