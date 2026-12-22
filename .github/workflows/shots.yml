@@ -1,0 +1,49 @@
+name: shots
+
+on:
+  workflow_dispatch:
+
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - run: gradle assembleDebug --no-daemon
+      - name: Screenshots on a native-resolution AVD
+        timeout-minutes: 20
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          target: google_apis
+          arch: x86_64
+          profile: pixel_5
+          disable-animations: false
+          emulator-options: -no-snapshot -no-boot-anim -gpu swiftshader_indirect -no-audio -camera-back none -camera-front none
+          script: |
+            mkdir -p shots
+            adb install -r -t app/build/outputs/apk/debug/app-debug.apk
+            adb logcat -c
+            timeout 60 adb shell am start -n com.tomdev920.toma/.MainActivity --es snap home-sleepy --ez freeze true
+            sleep 8
+            timeout 40 adb exec-out screencap -p > shots/emu-home.png
+            timeout 60 adb shell am start -n com.tomdev920.toma/.MainActivity --es snap chat-sleepy --ez freeze true
+            sleep 8
+            timeout 40 adb exec-out screencap -p > shots/emu-chat.png
+            timeout 60 adb shell am start -n com.tomdev920.toma/.MainActivity --es snap off
+            sleep 6
+            timeout 40 adb exec-out screencap -p > shots/emu-offline.png
+            adb logcat -d -s TOMA > shots/emu-logcat.txt || true
+            ls -l shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: emu-shots
+          path: shots/
