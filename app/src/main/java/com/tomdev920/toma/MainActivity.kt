@@ -667,6 +667,7 @@ class MainActivity : Activity() {
             var ok = false
             var reply = ""
             var picture: android.graphics.Bitmap? = null
+            var pictureBytes: ByteArray? = null
             try {
                 val sys = PERSONA + memoryBlock()
                 Log.i("TOMA_MEM", "system chars=" + sys.length + " facts=" + facts.size +
@@ -708,6 +709,7 @@ class MainActivity : Activity() {
                         try {
                             val b64 = dataUrl.substringAfter("base64,", dataUrl)
                             val bytes = android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
+                            pictureBytes = bytes
                             picture = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
                             Log.i("TOMA_IMG", "bytes=" + bytes.size + " decoded=" + (picture != null) +
                                 " mime=" + (img?.optString("mime") ?: ""))
@@ -729,12 +731,18 @@ class MainActivity : Activity() {
                 if (isFinishing || isDestroyed) return@post
                 chat.removeRow(drawingRow)
                 drawingRow = null
-                if (ok) finishReply(text, react, reply, picture) else finishFail(text)
+                if (ok) finishReply(text, react, reply, picture, pictureBytes) else finishFail(text)
             }
         }.start()
     }
 
-    private fun finishReply(original: String, react: String?, reply: String, picture: android.graphics.Bitmap? = null) {
+    private fun finishReply(
+        original: String,
+        react: String?,
+        reply: String,
+        picture: android.graphics.Bitmap? = null,
+        pictureBytes: ByteArray? = null
+    ) {
         chat.setPresenceTyping(false)
         chat.removeTypingRow()
         if (react != null && !inputFocused) bandState(react, 2400)
@@ -774,7 +782,7 @@ class MainActivity : Activity() {
         }
         val hasLinks = wantsLinks(original, reply)
         if (picture != null) {
-            chat.addPictureBubble(shown, picture)
+            chat.addPictureBubble(shown, picture, pictureBytes ?: ByteArray(0))
             thread.add(Msg(if (shown.isEmpty()) "[صورة]" else shown, false))
         } else if (shown.isNotEmpty()) {
             chat.addBubble(shown, false, animate = snap == null)

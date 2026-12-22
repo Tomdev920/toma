@@ -622,8 +622,41 @@ class ChatScreen(private val act: MainActivity) : LinearLayout(act) {
         return row
     }
 
+    /** Writes the exact bytes we decoded into the gallery, no re-encode. */
+    private fun savePicture(bytes: ByteArray): Boolean {
+        return try {
+            val resolver = act.contentResolver
+            val values = android.content.ContentValues()
+            values.put(
+                android.provider.MediaStore.Images.Media.DISPLAY_NAME,
+                "toma-" + System.currentTimeMillis() + ".jpg"
+            )
+            values.put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                values.put(
+                    android.provider.MediaStore.Images.Media.RELATIVE_PATH,
+                    "Pictures/TOMA"
+                )
+                values.put(android.provider.MediaStore.Images.Media.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(
+                android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values
+            ) ?: return false
+            resolver.openOutputStream(uri)?.use { it.write(bytes) } ?: return false
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                values.clear()
+                values.put(android.provider.MediaStore.Images.Media.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+            }
+            true
+        } catch (t: Throwable) {
+            android.util.Log.w("TOMA_IMG", "save failed: " + t.javaClass.simpleName)
+            false
+        }
+    }
+
     /** The finished picture: TOMA's line first, then the square inside the same bubble. */
-    fun addPictureBubble(text: String, bmp: android.graphics.Bitmap) {
+    fun addPictureBubble(text: String, bmp: android.graphics.Bitmap, bytes: ByteArray) {
         val box = LinearLayout(act)
         box.orientation = VERTICAL
         box.background = bubbleBackground(false)
@@ -648,6 +681,32 @@ class ChatScreen(private val act: MainActivity) : LinearLayout(act) {
             }
         }
         box.addView(iv, LinearLayout.LayoutParams(dpi(212f), dpi(212f)))
+
+        box.setOnLongClickListener {
+            android.app.AlertDialog.Builder(act)
+                .setItems(arrayOf("نسخ", "حفظ الصورة")) { _, which ->
+                    if (which == 0) {
+                        try {
+                            val cm = act.getSystemService(Context.CLIPBOARD_SERVICE)
+                                as android.content.ClipboardManager
+                            cm.setPrimaryClip(
+                                android.content.ClipData.newPlainText("TOMA", text)
+                            )
+                        } catch (t: Throwable) {
+                            // clipboard refused
+                        }
+                    } else {
+                        val okSave = savePicture(bytes)
+                        android.widget.Toast.makeText(
+                            act,
+                            if (okSave) "الصورة اتحفظت في الاستوديو" else "مقدرتش أحفظ الصورة",
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+                .show()
+            true
+        }
 
         val row = bubbleRow(act, box, false)
         row.layoutParams = LinearLayout.LayoutParams(-1, -2)
