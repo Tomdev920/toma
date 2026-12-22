@@ -57,11 +57,12 @@
         android:textStyle="bold"
         android:text="7:30 ص" />
 
-    <View
+    <TextView
         android:layout_width="match_parent"
         android:layout_height="1dp"
         android:layout_marginTop="10dp"
-        android:background="#1A1C1B17" />
+        android:background="#1A1C1B17"
+        android:text="" />
 
     <LinearLayout
         android:layout_width="match_parent"

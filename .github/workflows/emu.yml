@@ -104,9 +104,12 @@ jobs:
           adb shell 'am start -n com.tomdev920.toma/.MainActivity --es snap alarm-soon' || true
           sleep 80
           adb exec-out screencap -p > out/9-alarm-fires.png || true
+          adb shell 'dumpsys notification --noredact' > out/notif-dump.txt || true
+          echo "=== TOMA notification"; grep -i -A6 'tomdev920' out/notif-dump.txt | head -40 || true
           adb shell 'cmd statusbar expand-notifications' || true
           sleep 4
           adb exec-out screencap -p > out/10-alarm-shade.png || true
+          adb shell 'input keyevent KEYCODE_BACK' || true
           adb logcat -d -s TOMA_ALARM -v time > out/alarmfire.txt || true
           echo "=== ALARM FIRE"; cat out/alarmfire.txt || true
           adb shell 'am start -n com.tomdev920.toma/.MainActivity --es snap picture' || true
