@@ -50,6 +50,9 @@ class MainActivity : Activity() {
     private val facts = ArrayList<String>()
     private var alarm: AlarmScreen? = null
     private var drawingRow: View? = null
+    private var drawAnim: android.animation.ValueAnimator? = null
+    private var drawStart = 0L
+    private var searchRow: View? = null
 
     private var snap: String? = null
     private var ask: String? = null
@@ -650,8 +653,26 @@ class MainActivity : Activity() {
         chat.setPresenceTyping(true)
         chat.addTypingRow()
         bandState("work")
-        if (wantsPicture(text) && snap == null) {
+        main.postDelayed({
+            if (busy && !isFinishing && !isDestroyed && searchRow == null && drawingRow == null) {
+                searchRow = chat.addSearchingBubble()
+            }
+        }, 1500)
+
+        if (wantsPicture(text)) {
             drawingRow = chat.addDrawingBubble()
+            drawStart = System.currentTimeMillis()
+            drawAnim?.cancel()
+            drawAnim = android.animation.ValueAnimator.ofFloat(0f, 0.9f).apply {
+                duration = 8000
+                addUpdateListener {
+                    val p = it.animatedValue as Float
+                    chat.setDrawProgress(p)
+                    val elapsed = System.currentTimeMillis() - drawStart
+                    if (elapsed > 6000) chat.setDrawLabel("لسه شوية...")
+                }
+                start()
+            }
         }
 
         if (snap != null) {
@@ -668,6 +689,7 @@ class MainActivity : Activity() {
             var reply = ""
             var picture: android.graphics.Bitmap? = null
             var pictureBytes: ByteArray? = null
+            val sources = ArrayList<Pair<String, String>>()
             try {
                 val sys = PERSONA + memoryBlock()
                 Log.i("TOMA_MEM", "system chars=" + sys.length + " facts=" + facts.size +
@@ -717,6 +739,18 @@ class MainActivity : Activity() {
                             Log.w("TOMA_IMG", "decode failed: " + t.javaClass.simpleName)
                         }
                     }
+                    val searched = j.optBoolean("searched", false)
+                    if (searched) {
+                        val arr = j.optJSONArray("sources")
+                        if (arr != null) {
+                            for (i in 0 until arr.length()) {
+                                val o = arr.optJSONObject(i) ?: continue
+                                val t = o.optString("title").trim()
+                                val u = o.optString("url").trim()
+                                if (t.isNotEmpty() && u.isNotEmpty()) sources.add(t to u)
+                            }
+                        }
+                    }
                     ok = reply.isNotEmpty() || picture != null
                     Log.i(TAG, "gemini http=$code len=${reply.length} img=" + (picture != null))
                     Log.i("TOMA_REPLY", reply)
@@ -729,9 +763,13 @@ class MainActivity : Activity() {
             }
             main.post {
                 if (isFinishing || isDestroyed) return@post
+                chat.removeRow(searchRow)
+                searchRow = null
+                drawAnim?.cancel()
+                drawAnim = null
                 chat.removeRow(drawingRow)
                 drawingRow = null
-                if (ok) finishReply(text, react, reply, picture, pictureBytes) else finishFail(text)
+                if (ok) finishReply(text, react, reply, picture, pictureBytes, sources) else finishFail(text)
             }
         }.start()
     }
@@ -741,7 +779,8 @@ class MainActivity : Activity() {
         react: String?,
         reply: String,
         picture: android.graphics.Bitmap? = null,
-        pictureBytes: ByteArray? = null
+        pictureBytes: ByteArray? = null,
+        sources: List<Pair<String, String>> = emptyList()
     ) {
         chat.setPresenceTyping(false)
         chat.removeTypingRow()
@@ -797,6 +836,7 @@ class MainActivity : Activity() {
             chat.addBubble(shown, false, animate = snap == null)
             thread.add(Msg(shown, false))
         }
+        if (sources.isNotEmpty()) chat.addSourcesRow(sources) { url -> openUrl(url) }
         if (alarmLine != null) chat.addBubble(alarmLine, false, animate = snap == null)
         if (hasLinks) {
             chat.addLinksRow { url -> openUrl(url) }

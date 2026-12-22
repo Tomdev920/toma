@@ -602,7 +602,21 @@ class ChatScreen(private val act: MainActivity) : LinearLayout(act) {
         addBubbleView(row, scroll)
     }
 
-    /** The bubble while a picture is being drawn: same box the picture will land in. */
+    private var drawVeil: View? = null
+    private var drawLabel: TextView? = null
+
+    fun setDrawProgress(p: Float) {
+        drawVeil?.alpha = (1f - p.coerceIn(0f, 1f)) * 0.82f
+    }
+
+    fun setDrawLabel(t: String) {
+        drawLabel?.text = t
+    }
+
+    /**
+     * The studio, direction 1: TOMA at the easel inside the bubble, the painting filling in as
+     * the draw progresses, and the same 212dp box the finished picture will occupy.
+     */
     fun addDrawingBubble(): View {
         val box = LinearLayout(act)
         box.orientation = VERTICAL
@@ -616,15 +630,33 @@ class ChatScreen(private val act: MainActivity) : LinearLayout(act) {
             text = "برسم..."
             cssText(12.5f, 600, C.INK)
         }
+        drawLabel = lbl
         head.addView(lbl, LinearLayout.LayoutParams(-2, -2))
         head.addView(TypingDotsView(act), LinearLayout.LayoutParams(dpi(23f), dpi(5f)).apply { leftMargin = dpi(8f) })
         box.addView(head, LinearLayout.LayoutParams(-2, -2).apply {
             leftMargin = dpi(4f); topMargin = dpi(2f); bottomMargin = dpi(6f)
         })
 
-        val ph = View(act)
-        ph.background = RRDrawable(0xFFEFE7D6.toInt(), radii4(dp(14f)))
-        box.addView(ph, LinearLayout.LayoutParams(dpi(212f), dpi(212f)))
+        val square = FrameLayout(act)
+        val art = ImageView(act)
+        art.scaleType = ImageView.ScaleType.FIT_CENTER
+        try {
+            act.assets.open("easel.png").use { st ->
+                val bmp = android.graphics.BitmapFactory.decodeStream(st)
+                if (bmp != null) art.setImageDrawable(android.graphics.drawable.BitmapDrawable(resources, bmp))
+            }
+        } catch (t: Throwable) {
+            // the still is optional; the box stays cream
+        }
+        square.addView(art, FrameLayout.LayoutParams(-1, -1))
+
+        val veil = View(act)
+        veil.background = RRDrawable(0xFFF4EDDC.toInt(), radii4(dp(14f)))
+        veil.alpha = 0.82f
+        drawVeil = veil
+        square.addView(veil, FrameLayout.LayoutParams(-1, -1))
+
+        box.addView(square, LinearLayout.LayoutParams(dpi(212f), dpi(212f)))
 
         val row = bubbleRow(act, box, false)
         row.layoutParams = LinearLayout.LayoutParams(-1, -2)
@@ -729,6 +761,43 @@ class ChatScreen(private val act: MainActivity) : LinearLayout(act) {
     fun removeRow(v: View?) {
         v ?: return
         (v.parent as? ViewGroup)?.removeView(v)
+    }
+
+    /** Shown only when a reply is slow: the searching state, in the same bubble shape. */
+    fun addSearchingBubble(): View {
+        val b = LinearLayout(act)
+        b.orientation = HORIZONTAL
+        b.gravity = Gravity.CENTER_VERTICAL
+        b.setPadding(dpi(15f), dpi(12f), dpi(15f), dpi(12f))
+        b.background = bubbleBackground(false)
+        val lbl = TextView(act).apply {
+            text = "بيدوّر..."
+            cssText(12.5f, 600, C.B_IN_TEXT)
+        }
+        b.addView(lbl, LinearLayout.LayoutParams(-2, -2))
+        b.addView(TypingDotsView(act), LinearLayout.LayoutParams(dpi(23f), dpi(5f)).apply { leftMargin = dpi(8f) })
+        val row = bubbleRow(act, b, false)
+        row.layoutParams = LinearLayout.LayoutParams(-1, -2)
+        addBubbleView(row)
+        return row
+    }
+
+    /** Source titles under a searched reply. Only ever called when the response says searched. */
+    fun addSourcesRow(sources: List<Pair<String, String>>, onOpen: (String) -> Unit) {
+        if (sources.isEmpty()) return
+        val wrap = LinearLayout(act)
+        wrap.orientation = LinearLayout.VERTICAL
+        wrap.setPadding(dpi(36f), dpi(4f), dpi(6f), 0)
+        for ((title, url) in sources.take(4)) {
+            val t = TextView(act)
+            t.text = title
+            t.cssText(10.5f, 600, C.FAINT, lineHeight = 1.5f)
+            t.maxWidth = (resources.displayMetrics.widthPixels * 0.62f).toInt()
+            t.setPadding(0, dpi(2f), 0, dpi(2f))
+            t.setOnClickListener { onOpen(url) }
+            wrap.addView(t, LinearLayout.LayoutParams(-2, -2))
+        }
+        addBubbleView(wrap)
     }
 
     fun addTypingRow(): View {
