@@ -228,7 +228,15 @@ fun bubble(ctx: Context, text: String, mine: Boolean): TextView {
 fun bubbleRow(ctx: Context, child: View, mine: Boolean): LinearLayout {
     val row = LinearLayout(ctx)
     row.orientation = LinearLayout.HORIZONTAL
-    row.gravity = if (mine) Gravity.END else Gravity.START
+    row.gravity = Gravity.TOP or (if (mine) Gravity.END else Gravity.START)
+    if (!mine) {
+        // the small Toma face beside his bubbles, aligned to the top of the bubble
+        val av = RoundFace(ctx)
+        row.addView(av, LinearLayout.LayoutParams(dpi(26f), dpi(26f)).apply {
+            topMargin = dpi(2f)
+            leftMargin = dpi(6f)
+        })
+    }
     row.addView(child, LinearLayout.LayoutParams(-2, -2))
     return row
 }
