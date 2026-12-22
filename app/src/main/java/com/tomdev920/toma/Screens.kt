@@ -346,7 +346,10 @@ class HomeScreen(private val act: MainActivity) : LinearLayout(act) {
         })
         hero.addView(stage, FrameLayout.LayoutParams(dpi(252f), dpi(302f), Gravity.CENTER))
         charView.slotWidthDp = 252f
-        hero.addView(charView, FrameLayout.LayoutParams(-1, dpi(302f), Gravity.CENTER))
+        // the view fills the hero (which shrinks when the keyboard is up) and the drawing
+        // keeps its designed 302dp ceiling, so the hair is never cut off by a fixed box
+        charView.capHeightDp = 302f
+        hero.addView(charView, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
         hero.clipChildren = false
         addView(hero, lp(-1, 0, 1f))
 
