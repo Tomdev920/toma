@@ -36,6 +36,8 @@ jobs:
           export ANDROID_AVD_HOME="$HOME/.android/avd"
           mkdir -p out
           if [ ! -e /dev/kvm ]; then echo "NO KVM ON THIS RUNNER - x86_64 cannot run without it, retry"; exit 1; fi
+          sudo chmod 666 /dev/kvm
+          ls -l /dev/kvm
           ACCEL=on
           $ANDROID_HOME/emulator/emulator -avd t29 -no-window -no-audio -no-boot-anim -no-snapshot \
             -gpu swiftshader_indirect -memory 2048 -accel "$ACCEL" \
