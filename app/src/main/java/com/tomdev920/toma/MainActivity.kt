@@ -757,10 +757,12 @@ class MainActivity : Activity() {
                 h != null && mi != null && h in 0..23 && mi in 0..59
             if (okTime && h != null && mi != null) {
                 val what = am.groupValues[3].trim().ifEmpty { "المنبه توما جمبك" }
-                val r = Alarms.set(this, h, mi, what)
-                Log.i("TOMA_ALARM", "chat alarm " + hh + ":" + mm + " ok=" + r.ok + " route=" + r.route)
-                alarmLine = if (r.ok) String.format("المنبه اتظبط %02d:%02d", h, mi)
-                else "مش عارف أظبط المنبه على الموبايل ده."
+                AlarmNotifier.ensureChannel(this)
+                val item = AlarmStore.add(this, h, mi, what)
+                val at = AlarmScheduler.schedule(this, item)
+                Log.i("TOMA_ALARM", "chat alarm " + hh + ":" + mm + " at=" + at + " label=" + what)
+                alarmLine = if (at > 0L) String.format("المنبه اتظبط %02d:%02d", h, mi)
+                else "مقدرتش أظبط المنبه على الموبايل ده."
             } else {
                 Log.i("TOMA_ALARM", "marker rejected, not a 24h HH:MM: " + hh + ":" + mm)
             }
@@ -873,6 +875,19 @@ class MainActivity : Activity() {
             "off" -> showOffline()
             "alarm" -> openAlarm()
             "picture" -> openChat("ارسملي قطة صغيرة قاعدة على كرسي")
+            "alarm-soon" -> {
+                AlarmNotifier.ensureChannel(this)
+                val cal = java.util.Calendar.getInstance()
+                cal.add(java.util.Calendar.SECOND, 70)
+                val item = AlarmStore.add(
+                    this,
+                    cal.get(java.util.Calendar.HOUR_OF_DAY),
+                    cal.get(java.util.Calendar.MINUTE),
+                    "تذكير تجربة"
+                )
+                val at = AlarmScheduler.scheduleAt(this, item, cal.timeInMillis)
+                Log.i("TOMA_ALARM", "harness alarm at=" + at)
+            }
             "alarm-set" -> {
                 openAlarm()
                 main.postDelayed({ alarm?.fireForTest() }, 900)

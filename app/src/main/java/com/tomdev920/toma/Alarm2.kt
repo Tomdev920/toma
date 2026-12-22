@@ -1,0 +1,289 @@
+package com.tomdev920.toma
+
+import android.app.AlarmManager
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.media.AudioAttributes
+import android.media.RingtoneManager
+import android.os.Build
+import android.util.Log
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * TOMA's own alarms: scheduled with AlarmManager inside this app, so nothing depends on the
+ * phone's clock app, and the card that fires is ours. Survives a reboot because every alarm is
+ * persisted and re-registered on BOOT_COMPLETED.
+ */
+data class AlarmItem(
+    val id: Int,
+    val hour: Int,
+    val minute: Int,
+    val label: String,
+    val enabled: Boolean
+)
+
+object AlarmStore {
+    private const val PREFS = "toma_alarms"
+    private const val KEY = "list_v1"
+
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    fun all(ctx: Context): MutableList<AlarmItem> {
+        val out = ArrayList<AlarmItem>()
+        try {
+            val s = prefs(ctx).getString(KEY, null) ?: return out
+            val arr = JSONArray(s)
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                out.add(
+                    AlarmItem(
+                        o.optInt("id"),
+                        o.optInt("h"),
+                        o.optInt("m"),
+                        o.optString("label"),
+                        o.optBoolean("on", true)
+                    )
+                )
+            }
+        } catch (t: Throwable) {
+            Log.w("TOMA_ALARM", "read failed: " + t.javaClass.simpleName)
+        }
+        return out
+    }
+
+    private fun write(ctx: Context, list: List<AlarmItem>) {
+        val arr = JSONArray()
+        for (a in list) {
+            arr.put(
+                JSONObject().put("id", a.id).put("h", a.hour).put("m", a.minute)
+                    .put("label", a.label).put("on", a.enabled)
+            )
+        }
+        prefs(ctx).edit().putString(KEY, arr.toString()).apply()
+    }
+
+    fun add(ctx: Context, hour: Int, minute: Int, label: String): AlarmItem {
+        val list = all(ctx)
+        val id = (list.maxOfOrNull { it.id } ?: 0) + 1
+        val item = AlarmItem(id, hour, minute, label, true)
+        list.add(item)
+        write(ctx, list)
+        return item
+    }
+
+    fun disable(ctx: Context, id: Int) {
+        val list = all(ctx)
+        write(ctx, list.map { if (it.id == id) it.copy(enabled = false) else it })
+    }
+}
+
+object AlarmScheduler {
+    const val ACTION_FIRE = "com.tomdev920.toma.ALARM_FIRE"
+    const val ACTION_DISMISS = "com.tomdev920.toma.ALARM_DISMISS"
+    const val EXTRA_ID = "id"
+    const val EXTRA_HOUR = "h"
+    const val EXTRA_MINUTE = "m"
+    const val EXTRA_LABEL = "label"
+
+    fun triggerAt(hour: Int, minute: Int): Long {
+        val cal = java.util.Calendar.getInstance()
+        cal.set(java.util.Calendar.HOUR_OF_DAY, hour)
+        cal.set(java.util.Calendar.MINUTE, minute)
+        cal.set(java.util.Calendar.SECOND, 0)
+        cal.set(java.util.Calendar.MILLISECOND, 0)
+        if (cal.timeInMillis <= System.currentTimeMillis() + 1000L) {
+            cal.add(java.util.Calendar.DAY_OF_YEAR, 1)
+        }
+        return cal.timeInMillis
+    }
+
+    fun firePending(ctx: Context, item: AlarmItem): PendingIntent {
+        val i = Intent(ctx, AlarmReceiver::class.java)
+            .setAction(ACTION_FIRE)
+            .putExtra(EXTRA_ID, item.id)
+            .putExtra(EXTRA_HOUR, item.hour)
+            .putExtra(EXTRA_MINUTE, item.minute)
+            .putExtra(EXTRA_LABEL, item.label)
+        return PendingIntent.getBroadcast(
+            ctx, 1000 + item.id, i,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    /** Returns the wall clock time it will fire, or 0 when the platform refused. */
+    fun schedule(ctx: Context, item: AlarmItem): Long {
+        val at = triggerAt(item.hour, item.minute)
+        return try {
+            val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            val pi = firePending(ctx, item)
+            if (Build.VERSION.SDK_INT >= 23) {
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+            } else {
+                am.setExact(AlarmManager.RTC_WAKEUP, at, pi)
+            }
+            Log.i("TOMA_ALARM", "scheduled id=" + item.id + " at=" + at + " label=" + item.label)
+            at
+        } catch (t: Throwable) {
+            Log.w("TOMA_ALARM", "schedule failed: " + t.javaClass.simpleName + " " + t.message)
+            0L
+        }
+    }
+
+    /** Used by the snapshot harness to fire one alarm a fixed number of seconds from now. */
+    fun scheduleAt(ctx: Context, item: AlarmItem, atMillis: Long): Long {
+        return try {
+            val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, firePending(ctx, item))
+            Log.i("TOMA_ALARM", "scheduledAt id=" + item.id + " at=" + atMillis)
+            atMillis
+        } catch (t: Throwable) {
+            Log.w("TOMA_ALARM", "scheduleAt failed: " + t.javaClass.simpleName + " " + t.message)
+            0L
+        }
+    }
+
+    fun cancel(ctx: Context, item: AlarmItem) {
+        try {
+            val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            am.cancel(firePending(ctx, item))
+        } catch (t: Throwable) {
+            // nothing to cancel
+        }
+    }
+}
+
+/** Fires at the alarm time and puts design 1 in the shade. */
+class AlarmReceiver : BroadcastReceiver() {
+    override fun onReceive(ctx: Context, intent: Intent) {
+        val id = intent.getIntExtra(AlarmScheduler.EXTRA_ID, 0)
+        val hour = intent.getIntExtra(AlarmScheduler.EXTRA_HOUR, 7)
+        val minute = intent.getIntExtra(AlarmScheduler.EXTRA_MINUTE, 30)
+        val label = intent.getStringExtra(AlarmScheduler.EXTRA_LABEL) ?: "المنبه توما جمبك"
+        Log.i("TOMA_ALARM", "fired id=" + id + " " + hour + ":" + minute)
+        try {
+            AlarmNotifier.show(ctx, id, hour, minute, label)
+        } catch (t: Throwable) {
+            Log.w("TOMA_ALARM", "notify failed: " + t.javaClass.simpleName + " " + t.message)
+        }
+        // one-shot: mark it off so it does not come back after a reboot
+        AlarmStore.disable(ctx, id)
+    }
+}
+
+class AlarmActionReceiver : BroadcastReceiver() {
+    override fun onReceive(ctx: Context, intent: Intent) {
+        val id = intent.getIntExtra(AlarmScheduler.EXTRA_ID, 0)
+        Log.i("TOMA_ALARM", "action " + intent.action + " id=" + id)
+        AlarmNotifier.stop(ctx)
+        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.cancel(AlarmNotifier.NOTIF_ID)
+    }
+}
+
+class BootReceiver : BroadcastReceiver() {
+    override fun onReceive(ctx: Context, intent: Intent) {
+        if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
+        for (a in AlarmStore.all(ctx)) {
+            if (a.enabled) AlarmScheduler.schedule(ctx, a)
+        }
+        Log.i("TOMA_ALARM", "reboot: re-registered")
+    }
+}
+
+object AlarmNotifier {
+    const val CHANNEL = "toma_alarm"
+    const val NOTIF_ID = 7301
+
+    fun ensureChannel(ctx: Context) {
+        if (Build.VERSION.SDK_INT < 26) return
+        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (nm.getNotificationChannel(CHANNEL) != null) return
+        val ch = NotificationChannel(CHANNEL, "منبه توما", NotificationManager.IMPORTANCE_HIGH)
+        ch.description = "المنبه توما جمبك"
+        ch.enableVibration(true)
+        ch.vibrationPattern = longArrayOf(0, 400, 250, 400)
+        ch.setSound(
+            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
+            AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ALARM)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+        )
+        ch.lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+        nm.createNotificationChannel(ch)
+    }
+
+    private fun action(ctx: Context, id: Int, label: String, action: String): PendingIntent {
+        val i = Intent(ctx, AlarmActionReceiver::class.java)
+            .setAction(action)
+            .putExtra(AlarmScheduler.EXTRA_ID, id)
+        return PendingIntent.getBroadcast(
+            ctx, action.hashCode() + id, i,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    fun show(ctx: Context, id: Int, hour: Int, minute: Int, label: String) {
+        ensureChannel(ctx)
+        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val time = String.format("%02d:%02d", hour, minute)
+        val views = android.widget.RemoteViews(ctx.packageName, R.layout.alarm_card)
+        views.setTextViewText(R.id.alarm_title, "المنبه بتاع $time")
+        views.setTextViewText(R.id.alarm_body, "قوم يا تامر، أنا مش هقفل وأسيبك.")
+        views.setTextViewText(R.id.alarm_chip, time + (if (hour < 12) " ص" else " م"))
+        views.setTextViewText(R.id.alarm_label, label)
+        views.setOnClickPendingIntent(
+            R.id.alarm_ok, action(ctx, id, label, AlarmScheduler.ACTION_DISMISS)
+        )
+        views.setOnClickPendingIntent(
+            R.id.alarm_remove, action(ctx, id, label, AlarmScheduler.ACTION_DISMISS)
+        )
+        views.setOnClickPendingIntent(
+            R.id.alarm_close, action(ctx, id, label, AlarmScheduler.ACTION_DISMISS)
+        )
+
+        val full = Intent(ctx, AlarmActivity::class.java)
+            .putExtra(AlarmScheduler.EXTRA_ID, id)
+            .putExtra(AlarmScheduler.EXTRA_HOUR, hour)
+            .putExtra(AlarmScheduler.EXTRA_MINUTE, minute)
+            .putExtra(AlarmScheduler.EXTRA_LABEL, label)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val fullPi = PendingIntent.getActivity(
+            ctx, 2000 + id, full,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val b = if (Build.VERSION.SDK_INT >= 26) {
+            Notification.Builder(ctx, CHANNEL)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(ctx)
+        }
+        b.setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setCustomContentView(views)
+            .setCustomBigContentView(views)
+            .setContentTitle("المنبه بتاع $time")
+            .setContentText(label)
+            .setCategory(Notification.CATEGORY_ALARM)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setOngoing(true)
+            .setAutoCancel(false)
+            .setFullScreenIntent(fullPi, true)
+            .setContentIntent(fullPi)
+        if (Build.VERSION.SDK_INT < 26) {
+            b.setPriority(Notification.PRIORITY_MAX)
+            b.setDefaults(Notification.DEFAULT_ALL)
+        }
+        nm.notify(NOTIF_ID, b.build())
+    }
+
+    fun stop(ctx: Context) {
+        AlarmActivity.stopSound()
+    }
+}
