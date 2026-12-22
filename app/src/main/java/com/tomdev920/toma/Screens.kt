@@ -474,6 +474,9 @@ class ChatScreen(private val act: MainActivity) : LinearLayout(act) {
         sub.addView(presence, lp(-2, -2))
         who.addView(sub, lp(-2, -2))
         whoRow.addView(who, LinearLayout.LayoutParams(0, -2, 1f))
+        // the face from the mockup, in the header beside the name
+        val face = RoundFace(act)
+        whoRow.addView(face, LinearLayout.LayoutParams(dpi(34f), dpi(34f)).apply { marginEnd = dpi(8f) })
         val back = roundButton(act, C.BACK_BG, C.BACK_BORDER, 1f, backIcon(act))
         back.setOnClickListener { act.goHome() }
         whoRow.addView(back, LinearLayout.LayoutParams(dpi(30f), dpi(30f)))
