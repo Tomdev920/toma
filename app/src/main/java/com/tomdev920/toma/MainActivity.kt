@@ -58,6 +58,8 @@ class MainActivity : Activity() {
     private var searchRow: View? = null
     private var chatPill: View? = null
     private var unreadBadge: TextView? = null
+    private var capLabel: TextView? = null
+    private var capsuleView: LinearLayout? = null
     private var unread = 0
     private var renderedTurns = -1
     private val pending = ArrayDeque<String>()
@@ -204,10 +206,12 @@ class MainActivity : Activity() {
         capsule.setOnClickListener { openChat(null) }
         pressScale(capsule, 0.96f)
         capsule.addView(RoundFace(this), LinearLayout.LayoutParams(dpi(30f), dpi(30f)).apply { marginEnd = dpi(7f) })
-        val capLabel = TextView(this)
-        capLabel.text = "كمّل شاتنا"
-        capLabel.cssText(12.5f, 600, C.INK)
-        capsule.addView(capLabel, LinearLayout.LayoutParams(-2, -2))
+        val label = TextView(this)
+        label.text = "كمّل شاتنا"
+        label.cssText(12.5f, 600, C.INK)
+        capsule.addView(label, LinearLayout.LayoutParams(-2, -2))
+        capLabel = label
+        capsuleView = capsule
         val badge = TextView(this)
         badge.cssText(10f, 700, 0xFFF7F4EA.toInt())
         badge.gravity = Gravity.CENTER
@@ -218,7 +222,7 @@ class MainActivity : Activity() {
         unreadBadge = badge
         chatPill = capsule
         root.addView(capsule, FrameLayout.LayoutParams(-2, dpi(48f), Gravity.BOTTOM or Gravity.RIGHT).apply {
-            bottomMargin = dpi(146f)
+            bottomMargin = dpi(113f)
             rightMargin = dpi(16f)
         })
         setContentView(root)
@@ -235,6 +239,7 @@ class MainActivity : Activity() {
         wireInputs()
         loadThread()
         loadFacts()
+        updateChatPill()
 
         root.viewTreeObserver.addOnGlobalLayoutListener {
             if (isFinishing || isDestroyed) return@addOnGlobalLayoutListener
@@ -560,6 +565,14 @@ class MainActivity : Activity() {
 
     private fun updateChatPill() {
         chatPill?.visibility = if (chat.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+        // home has no room for the label: there it is just the face and the badge,
+        // sitting beside the suggestion chips
+        val onHome = home.visibility == View.VISIBLE
+        capLabel?.visibility = if (onHome) View.GONE else View.VISIBLE
+        capsuleView?.setPadding(
+            dpi(if (onHome) 6f else 9f), dpi(6f),
+            dpi(if (onHome) 6f else 15f), dpi(6f)
+        )
         val b = unreadBadge ?: return
         if (unread > 0) {
             b.text = if (unread > 9) "٩+" else unread.toString()

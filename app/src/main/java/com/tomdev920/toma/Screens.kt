@@ -374,7 +374,8 @@ class HomeScreen(private val act: MainActivity) : LinearLayout(act) {
         val chips = LinearLayout(act)
         chips.orientation = HORIZONTAL
         chips.gravity = Gravity.CENTER_HORIZONTAL
-        chips.setPadding(dpi(24f), dpi(15f), dpi(24f), 0)
+        // leave a lane at the right edge for the floating face capsule on home
+        chips.setPadding(dpi(24f), dpi(15f), dpi(66f), 0)
         val data = listOf("فكرة مشروع" to "عايز فكرة مشروع", "لخّص يومي" to "لخّص يومي", "اشرحلي حاجة" to "اشرحلي حاجة")
         data.forEachIndexed { i, pair ->
             val chip = TextView(act)
