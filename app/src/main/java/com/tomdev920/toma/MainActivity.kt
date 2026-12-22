@@ -788,6 +788,10 @@ class MainActivity : Activity() {
             "home-work" -> homeState("work")
             "off" -> showOffline()
             "alarm" -> openAlarm()
+            "alarm-set" -> {
+                openAlarm()
+                main.postDelayed({ alarm?.fireForTest() }, 900)
+            }
             else -> {
                 home.visibility = View.GONE
                 off.visibility = View.GONE

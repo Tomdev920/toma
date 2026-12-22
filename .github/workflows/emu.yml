@@ -64,7 +64,7 @@ jobs:
           adb logcat -c || true
 
           # 1. a first message that contains two durable facts
-          adb shell am start -W -n com.tomdev920.toma/.MainActivity --es ask "اسمي تامر وببني تطبيق اسمه توما" || true
+          adb shell am start -n com.tomdev920.toma/.MainActivity --es ask "اسمي تامر وببني تطبيق اسمه توما" || true
           sleep 16
           adb exec-out screencap -p > out/1-first.png || true
           adb logcat -d -s TOMA_MEM TOMA_FACTS TOMA -v time > out/log-1.txt || true
@@ -74,7 +74,7 @@ jobs:
           adb shell am force-stop com.tomdev920.toma
           sleep 3
           adb shell "ps -A | grep toma" || echo "process gone"
-          adb shell am start -W -n com.tomdev920.toma/.MainActivity || true
+          adb shell am start -n com.tomdev920.toma/.MainActivity || true
           sleep 10
           adb exec-out screencap -p > out/2-relaunch-home.png || true
 
@@ -84,16 +84,23 @@ jobs:
           adb exec-out screencap -p > out/3-chat-restored.png || true
 
           # 4. ask something that only works if it remembers
-          adb shell am start -W -n com.tomdev920.toma/.MainActivity --es ask "فاكر اسمي؟" || true
+          adb shell am start -n com.tomdev920.toma/.MainActivity --es ask "فاكر اسمي؟" || true
           sleep 16
           adb exec-out screencap -p > out/4-recall.png || true
           adb logcat -d -s TOMA_MEM TOMA_FACTS TOMA -v time > out/log-2.txt || true
           adb logcat -d -b all -v time > /tmp/logcat-all.txt || true
           adb logcat -d -b crash -v time > out/crash.txt || true
           adb shell dumpsys meminfo com.tomdev920.toma > out/meminfo-2.txt || true
-          adb shell am start -W -n com.tomdev920.toma/.MainActivity --es snap alarm || true
+          adb shell am start -n com.tomdev920.toma/.MainActivity --es snap alarm || true
           sleep 6
           adb exec-out screencap -p > out/5-alarm.png || true
+          adb logcat -c || true
+          adb shell am start -n com.tomdev920.toma/.MainActivity --es snap alarm-set || true
+          sleep 8
+          adb exec-out screencap -p > out/6-alarm-set.png || true
+          adb logcat -d -s TOMA_ALARM -v time > out/alarm.txt || true
+          echo "=== TOMA_ALARM"; cat out/alarm.txt || true
+          adb shell dumpsys activity activities | grep -i -m6 -E 'clock|deskclock|alarm' || true
           echo "=== TOMA_MEM"; grep TOMA_MEM out/log-1.txt out/log-2.txt || true
           echo "=== TOMA_FACTS"; grep TOMA_FACTS out/log-1.txt out/log-2.txt || true
           echo "=== crash buffer"; cat out/crash.txt || true

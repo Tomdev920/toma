@@ -58,6 +58,7 @@ class AlarmScreen(private val act: MainActivity) : LinearLayout(act) {
     private val chipView = TextView(act)
     private val noteView = TextView(act)
     private lateinit var timeViewHolder: TextView
+    private val MSG = "المنبه توما جمبك"
     var hour = 7
         private set
     var minute = 30
@@ -208,6 +209,9 @@ class AlarmScreen(private val act: MainActivity) : LinearLayout(act) {
         showTime(hour, minute)
     }
 
+    /** Used by the snapshot harness to exercise the intent chain without a finger. */
+    fun fireForTest() = setAlarm()
+
     private fun suffix(): String = if (hour < 12) "ص" else "م"
 
     private fun label(): String = String.format("%02d:%02d", if (hour % 12 == 0) 12 else hour % 12, minute)
@@ -225,30 +229,50 @@ class AlarmScreen(private val act: MainActivity) : LinearLayout(act) {
         android.app.TimePickerDialog(act, { _, h, m -> showTime(h, m) }, hour, minute, true).show()
     }
 
-    /** Public AlarmClock intent: the phone's own clock app owns the alarm from here on. */
+    /**
+     * Public AlarmClock intents, never an explicit package, and every route checked before it is
+     * started. Samsung's clock is not guaranteed to answer SET_ALARM with SKIP_UI, so the chain
+     * goes from the most specific to the most generic, and the last resort is a plain sentence
+     * in the app instead of an Android "no app can do this" dialog.
+     */
     private fun setAlarm() {
-        val quiet = Intent(AlarmClock.ACTION_SET_ALARM)
-            .putExtra(AlarmClock.EXTRA_HOUR, hour)
-            .putExtra(AlarmClock.EXTRA_MINUTES, minute)
-            .putExtra(AlarmClock.EXTRA_MESSAGE, "المنبه توما جمبك")
-            .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
-        try {
-            act.startActivity(quiet)
-            noteView.text = "المنبه اتظبط على " + label() + " " + suffix()
-            return
-        } catch (t: Throwable) {
-            // the clock app may insist on showing its own screen
+        val routes = listOf(
+            "SET_ALARM+skip" to Intent(AlarmClock.ACTION_SET_ALARM)
+                .putExtra(AlarmClock.EXTRA_HOUR, hour)
+                .putExtra(AlarmClock.EXTRA_MINUTES, minute)
+                .putExtra(AlarmClock.EXTRA_MESSAGE, MSG)
+                .putExtra(AlarmClock.EXTRA_SKIP_UI, true),
+            "SET_ALARM" to Intent(AlarmClock.ACTION_SET_ALARM)
+                .putExtra(AlarmClock.EXTRA_HOUR, hour)
+                .putExtra(AlarmClock.EXTRA_MINUTES, minute)
+                .putExtra(AlarmClock.EXTRA_MESSAGE, MSG)
+                .putExtra(AlarmClock.EXTRA_SKIP_UI, false),
+            "SET_ALARM+bare" to Intent(AlarmClock.ACTION_SET_ALARM),
+            "SHOW_ALARMS" to Intent(AlarmClock.ACTION_SHOW_ALARMS)
+        )
+        for ((name, intent) in routes) {
+            val resolved = try {
+                act.packageManager.resolveActivity(intent, 0)
+            } catch (t: Throwable) {
+                null
+            }
+            val who = resolved?.activityInfo?.let { it.packageName + "/" + it.name } ?: "null"
+            android.util.Log.i("TOMA_ALARM", name + " resolves to " + who)
+            if (resolved == null) continue
+            try {
+                act.startActivity(intent)
+                android.util.Log.i("TOMA_ALARM", name + " started")
+                noteView.text = when (name) {
+                    "SET_ALARM+skip" -> "المنبه اتظبط على " + label() + " " + suffix()
+                    "SHOW_ALARMS" -> "فتحت منبه الموبايل، ظبّطه من هناك"
+                    else -> "افتح ساعة الموبايل وكمّل، الوقت " + label() + " " + suffix()
+                }
+                return
+            } catch (t: Throwable) {
+                android.util.Log.i("TOMA_ALARM", name + " start failed: " + t.javaClass.simpleName)
+            }
         }
-        val ask = Intent(AlarmClock.ACTION_SET_ALARM)
-            .putExtra(AlarmClock.EXTRA_HOUR, hour)
-            .putExtra(AlarmClock.EXTRA_MINUTES, minute)
-            .putExtra(AlarmClock.EXTRA_MESSAGE, "المنبه توما جمبك")
-            .putExtra(AlarmClock.EXTRA_SKIP_UI, false)
-        try {
-            act.startActivity(ask)
-            noteView.text = "افتح ساعة الموبايل وكمّل"
-        } catch (t: Throwable) {
-            noteView.text = "مفيش تطبيق منبه على الجهاز ده"
-        }
+        android.util.Log.i("TOMA_ALARM", "no route worked")
+        noteView.text = "مفيش تطبيق منبه بيرد على الموبايل ده. ظبّطه من ساعة الموبايل وأنا هفكرك."
     }
 }
