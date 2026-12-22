@@ -298,6 +298,14 @@ class HomeScreen(private val act: MainActivity) : LinearLayout(act) {
     lateinit var input: EditText
         private set
     private val chipViews = ArrayList<TextView>()
+    lateinit var markView: TextView
+        private set
+    lateinit var copyView: LinearLayout
+        private set
+    lateinit var chipsView: LinearLayout
+        private set
+    lateinit var dockView: LinearLayout
+        private set
 
     private var topInset = 0
 
@@ -309,6 +317,7 @@ class HomeScreen(private val act: MainActivity) : LinearLayout(act) {
             text = "TOMA"
             cssText(15.5f, 800, C.INK, letterSpacingPx = -0.3f)
         }
+        markView = mark
         top.addView(mark, FrameLayout.LayoutParams(-2, -2, Gravity.START or Gravity.CENTER_VERTICAL))
         val menu = roundButton(act, C.CHIP_BG, C.LINE, 1f, menuIcon(act))
         top.addView(menu, FrameLayout.LayoutParams(dpi(30f), dpi(30f), Gravity.END or Gravity.CENTER_VERTICAL))
@@ -351,6 +360,7 @@ class HomeScreen(private val act: MainActivity) : LinearLayout(act) {
             gravity = Gravity.CENTER
         }
         copy.addView(sub, lp(-1, -2).apply { topMargin = dpi(6f) })
+        copyView = copy
         addView(copy, lp(-1, -2))
 
         // .chips
@@ -371,10 +381,12 @@ class HomeScreen(private val act: MainActivity) : LinearLayout(act) {
             chips.addView(chip, p)
             chipViews.add(chip)
         }
+        chipsView = chips
         addView(chips, lp(-1, -2))
 
         input = chatInput(act)
         val d = dock(act, input, { act.submitFrom(input) })
+        dockView = d
         addView(d, lp(-1, -2))
 
         addView(homeIndicator(act), lp(-1, dpi(24f)))

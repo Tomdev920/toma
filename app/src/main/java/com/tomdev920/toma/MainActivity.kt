@@ -80,7 +80,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         DENSITY = resources.displayMetrics.density
-        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(C.BODY_BG))
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(C.SHEET3))
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         edgeToEdge()
 
@@ -151,6 +151,10 @@ class MainActivity : Activity() {
 
         registerNetwork()
 
+        if (snap == null && ask == null) {
+            home.post { startIntro() }
+        }
+
         if (snap != null) applySnap(snap!!) else if (ask != null) {
             openChat(ask!!)
         } else {
@@ -160,10 +164,21 @@ class MainActivity : Activity() {
         if (dump) main.postDelayed({ dumpRects() }, 1200)
     }
 
+    fun homeScreen(): HomeScreen = home
+
+    private fun startIntro() {
+        val intro = IntroOverlay(this)
+        val loc = IntArray(2)
+        home.charView.getLocationInWindow(loc)
+        intro.cyPx = loc[1] + home.charView.height / 2f
+        root.addView(intro, FrameLayout.LayoutParams(-1, -1))
+        intro.start { root.removeView(intro) }
+    }
+
     /** Edge to edge, real status bar kept, dark icons so they read on the cream. */
     private fun edgeToEdge() {
         window.statusBarColor = android.graphics.Color.TRANSPARENT
-        window.navigationBarColor = android.graphics.Color.TRANSPARENT
+        window.navigationBarColor = C.SHEET3
         if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         if (Build.VERSION.SDK_INT >= 30) {
             window.setDecorFitsSystemWindows(false)
