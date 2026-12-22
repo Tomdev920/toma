@@ -294,6 +294,15 @@ class MainActivity : Activity() {
         super.onNewIntent(intent)
         if (intent == null) return
         setIntent(intent)
+        // same gate as onCreate: a release build must not act on harness extras arriving
+        // while it is already running
+        val debuggable = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        if (!debuggable) {
+            if (intent.getStringExtra("ask") != null || intent.getStringExtra("snap") != null) {
+                Log.w(TAG, "harness extras ignored: release build (onNewIntent)")
+            }
+            return
+        }
         val a = intent.getStringExtra("ask")
         val sn = intent.getStringExtra("snap")
         if (sn != null) {
