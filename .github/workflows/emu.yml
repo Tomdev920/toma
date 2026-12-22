@@ -32,6 +32,8 @@ jobs:
       - name: Boot it, install the published APK, launch, collect the log
         run: |
           set -x
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          adb version
           if [ -e /dev/kvm ]; then ACCEL=on; else ACCEL=off; fi
           echo "accel=$ACCEL"
           $ANDROID_HOME/emulator/emulator -avd t29 -no-window -no-audio -no-boot-anim -no-snapshot \
