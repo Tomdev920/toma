@@ -23,6 +23,7 @@ sleep 3
 
 adb install -r -t "$APK" || adb install -r "$APK"
 adb shell pm list packages | grep -q "$PKG" && echo "installed: $PKG"
+adb shell dumpsys package "$PKG" | grep -m1 versionName || true
 
 shot() { adb exec-out screencap -p > "shots/$1.png"; echo "shot $1 $(stat -c%s "shots/$1.png")"; }
 
@@ -30,6 +31,12 @@ launch() {
   adb shell am force-stop "$PKG"
   adb shell am start -W -n "$PKG/.MainActivity" "$@" >/dev/null
   sleep 3
+}
+
+tap_text() {
+  adb shell uiautomator dump "/sdcard/ui-$1.xml" >/dev/null 2>&1
+  adb pull "/sdcard/ui-$1.xml" "shots/ui-$1.xml" >/dev/null 2>&1
+  python3 tools/tap_text.py "shots/ui-$1.xml" "$2"
 }
 
 # --- home, sleepy (the resting state) ---
@@ -55,7 +62,7 @@ launch --es snap chat-wave --ez freeze true
 sleep 2
 shot app-chat-wave
 
-# --- offline screen ---
+# --- no-internet screen (forced, for the comparison) ---
 launch --es snap off
 sleep 2
 shot app-offline
@@ -64,22 +71,18 @@ shot app-offline
 adb logcat -c
 launch
 sleep 4
-adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
-adb pull /sdcard/ui.xml shots/ui.xml >/dev/null 2>&1
-COORDS=$(python3 tools/tap_text.py shots/ui.xml "فكرة مشروع")
+COORDS=$(tap_text chip "فكرة مشروع")
 echo "chip coords: $COORDS"
-if [ -n "$COORDS" ]; then
-  adb shell input tap $COORDS
-fi
-for i in $(seq 1 40); do
-  R=$(adb logcat -d -s TOMA_REPLY | tr -d '\r' | sed 's/.*TOMA_REPLY: //')
+[ -n "$COORDS" ] && adb shell input tap $COORDS
+for i in $(seq 1 45); do
+  R=$(adb logcat -d -s TOMA_REPLY | tr -d '\r')
   [ -n "$R" ] && break
   sleep 2
 done
 sleep 2
 shot app-chat-real
 adb logcat -d -s TOMA_REPLY | tr -d '\r' > shots/reply.txt
-adb logcat -d -s TOMA > shots/logcat.txt
+adb logcat -d -s TOMA | tr -d '\r' >> shots/logcat.txt
 echo "--- reply ---"; cat shots/reply.txt
 
 # --- the links card: ask for his work so the model hands over a link ---
@@ -95,12 +98,35 @@ shot app-chat-links
 adb logcat -d -s TOMA_REPLY | tr -d '\r' >> shots/reply.txt
 adb logcat -d -s TOMA_CARD | tr -d '\r' >> shots/reply.txt
 
-# --- network off: the app must show the no-internet screen ---
+# --- network up, request blocked: the honest failure, no canned answer ---
+adb shell settings put global http_proxy 127.0.0.1:9
+adb logcat -c
+launch --es ask "عايز فكرة مشروع"
+for i in $(seq 1 30); do
+  F=$(adb logcat -d -s TOMA | tr -d '\r' | grep -c "gemini failed")
+  [ "$F" != "0" ] && break
+  sleep 2
+done
+sleep 2
+shot app-chat-fail
+adb logcat -d -s TOMA | tr -d '\r' >> shots/logcat.txt
+adb shell settings put global http_proxy :0
+
+# --- airplane mode: the app still opens and draws everything from the APK ---
 adb shell svc wifi disable || true
 adb shell svc data disable || true
-sleep 4
-shot app-offline-real
+adb shell settings put global airplane_mode_on 1 || true
+sleep 6
+launch
+sleep 3
+shot app-airplane-start
+PILL=$(tap_text pill "رجّعني للشات")
+echo "pill coords: $PILL"
+[ -n "$PILL" ] && adb shell input tap $PILL
+sleep 2
+shot app-airplane-chat
 adb shell svc wifi enable || true
 adb shell svc data enable || true
+adb shell settings put global airplane_mode_on 0 || true
 
 ls -la shots/
