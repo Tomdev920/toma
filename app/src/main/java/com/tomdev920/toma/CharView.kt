@@ -247,6 +247,24 @@ class CharView(context: Context) : View(context) {
 
     fun currentRect(): RectF = tmpRect
 
+    /**
+     * The page lets the figure overflow its stage; on a phone that means the top of the hair
+     * lands above the view's edge and gets cut. Fit the drawn rect inside the view with a
+     * little air above the hair, scaled about its bottom centre so the feet stay put.
+     */
+    private fun fitIn(r: RectF, w: Float, h: Float): RectF {
+        if (r.width() <= 0f || r.height() <= 0f) return r
+        val top = dp(6f)
+        val bottom = h
+        if (r.top >= top && r.bottom <= bottom + 0.5f) return r
+        val f = Math.min(1f, (bottom - top) / r.height())
+        if (f >= 1f) return r
+        val cx = r.centerX()
+        val nh = r.height() * f
+        val nw = r.width() * f
+        return RectF(cx - nw / 2f, bottom - nh, cx + nw / 2f, bottom)
+    }
+
     private fun computeRect(w: Float, h: Float, d: Drawable): RectF {
         val slotW = if (slotWidthDp > 0f) dp(slotWidthDp) else w
         val slotLeft = (w - slotW) / 2f
@@ -279,7 +297,8 @@ class CharView(context: Context) : View(context) {
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
-        val r = computeRect(w, h, d)
+        // keep the whole figure inside the slot, hair and creeper included
+        val r = fitIn(computeRect(w, h, d), w, h)
         tmpRect.set(r)
         if (r.width() <= 0f || r.height() <= 0f) return
         val iw = d.intrinsicWidth.toFloat()

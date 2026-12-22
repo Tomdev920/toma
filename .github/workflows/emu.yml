@@ -64,6 +64,9 @@ jobs:
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
+          # his phone is 720x1600: check the character there, not on the default skin
+          adb shell wm size 720x1600 || true
+          adb shell wm density 320 || true
           echo "=== sdk $(adb shell getprop ro.build.version.sdk | tr -d '\r')"
           for attempt in 1 2 3 4 5; do
             curl -sSL -o /tmp/rel.apk "https://github.com/Tomdev920/toma/releases/download/apk-latest/app-release.apk" || true
