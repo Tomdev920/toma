@@ -164,7 +164,7 @@ jobs:
           sleep 8
           adb exec-out screencap -p > out/13-alarm-before.png || true
           adb logcat -d -s TOMA_ALARM -v time > out/alarm-before.txt || true
-          adb shell input tap 612 1095 || true
+          adb shell input tap 610 1135 || true
           sleep 4
           adb exec-out screencap -p > out/14-alarm-after-tap.png || true
           adb logcat -d -s TOMA_ALARM -v time > out/alarm-after-tap.txt || true

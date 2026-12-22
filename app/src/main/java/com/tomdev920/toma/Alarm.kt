@@ -258,6 +258,7 @@ class AlarmScreen(private val act: MainActivity) : LinearLayout(act) {
                 gravity = Gravity.CENTER
             }
             drop.setOnClickListener {
+                android.util.Log.i("TOMA_ALARM", "tap remove id=" + item.id)
                 AlarmScheduler.cancel(act, item)
                 AlarmStore.remove(act, item.id)
                 android.util.Log.i("TOMA_ALARM", "removed id=" + item.id)
