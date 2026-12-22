@@ -60,6 +60,7 @@ class MainActivity : Activity() {
     private var unreadBadge: TextView? = null
     private var capLabel: TextView? = null
     private var capsuleView: LinearLayout? = null
+    private var capFace: View? = null
     private var unread = 0
     private var renderedTurns = -1
     private val pending = ArrayDeque<String>()
@@ -205,7 +206,9 @@ class MainActivity : Activity() {
         capsule.isClickable = true
         capsule.setOnClickListener { openChat(null) }
         pressScale(capsule, 0.96f)
-        capsule.addView(RoundFace(this), LinearLayout.LayoutParams(dpi(30f), dpi(30f)).apply { marginEnd = dpi(7f) })
+        val faceView = RoundFace(this)
+        capFace = faceView
+        capsule.addView(faceView, LinearLayout.LayoutParams(dpi(30f), dpi(30f)).apply { marginEnd = dpi(7f) })
         val label = TextView(this)
         label.text = "كمّل شاتنا"
         label.cssText(12.5f, 600, C.INK)
@@ -569,10 +572,23 @@ class MainActivity : Activity() {
         // sitting beside the suggestion chips
         val onHome = home.visibility == View.VISIBLE
         capLabel?.visibility = if (onHome) View.GONE else View.VISIBLE
+        // on home the face itself is the button: no white circle, no ring, just the head
+        capFace?.layoutParams = LinearLayout.LayoutParams(
+            dpi(if (onHome) 50f else 30f), dpi(if (onHome) 50f else 30f)
+        ).apply { marginEnd = dpi(if (onHome) 0f else 7f) }
         capsuleView?.setPadding(
-            dpi(if (onHome) 6f else 9f), dpi(6f),
-            dpi(if (onHome) 6f else 15f), dpi(6f)
+            dpi(if (onHome) 1f else 9f), dpi(if (onHome) 1f else 6f),
+            dpi(if (onHome) 6f else 15f), dpi(if (onHome) 1f else 6f)
         )
+        capsuleView?.background = if (onHome)
+            RRDrawable(0x0AFFFFFF, radii4(dp(99f)), 0, 0f, 0x333C301C, dp(12f), dp(3f))
+        else
+            RRDrawable(0xFFFFFFFF.toInt(), radii4(dp(99f)), 0x121C1B17, dp(1f), 0x2E3C301C, dp(14f), dp(4f))
+        (chatPill?.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
+            lp.height = dpi(if (onHome) 52f else 48f)
+            lp.bottomMargin = dpi(if (onHome) 114f else 118f)
+            chatPill?.layoutParams = lp
+        }
         val b = unreadBadge ?: return
         if (unread > 0) {
             b.text = if (unread > 9) "٩+" else unread.toString()
