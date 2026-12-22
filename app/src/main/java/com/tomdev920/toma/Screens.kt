@@ -412,6 +412,13 @@ class HomeScreen(private val act: MainActivity) : LinearLayout(act) {
         if (on) RRDrawable(C.DARK, radii4(dp(99f)), C.DARK, dp(1f))
         else RRDrawable(C.CHIP_BG, radii4(dp(99f)), C.CHIP_BORDER, dp(1f))
 
+    /** Keyboard up: the copy and chips step aside so the character keeps its full height. */
+    fun setCompact(on: Boolean) {
+        val v = if (on) View.GONE else View.VISIBLE
+        copyView.visibility = v
+        chipsView.visibility = v
+    }
+
     fun setChipSelected(index: Int) {
         chipViews.forEachIndexed { i, chip ->
             chip.background = chipBg(i == index)

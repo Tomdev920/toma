@@ -250,6 +250,9 @@ class MainActivity : Activity() {
             if (kb != kbState) {
                 kbState = kb
                 chat.applyBandHeight(bandHeight(kb))
+                // the character is never scaled or cropped: the copy and chips give up their
+                // space instead while he is typing
+                home.setCompact(kb)
             }
         }
 
