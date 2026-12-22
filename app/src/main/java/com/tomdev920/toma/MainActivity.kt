@@ -1,6 +1,7 @@
 package com.tomdev920.toma
 
 import android.app.Activity
+import android.content.Intent
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
