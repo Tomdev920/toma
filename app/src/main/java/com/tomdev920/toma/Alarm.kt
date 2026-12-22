@@ -13,15 +13,14 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 
-/** Toma's face, cropped to a circle, for the alarm card. */
+/** Toma's face: the cut-out head itself, no circle, no frame. */
 class RoundFace(ctx: android.content.Context) : View(ctx) {
     private var bmp: Bitmap? = null
     private val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val src = android.graphics.Rect()
 
     init {
         try {
-            ctx.assets.open("stills/sleepy.webp").use { bmp = BitmapFactory.decodeStream(it) }
+            ctx.assets.open("face.png").use { bmp = BitmapFactory.decodeStream(it) }
         } catch (t: Throwable) {
             bmp = null
         }
@@ -32,19 +31,11 @@ class RoundFace(ctx: android.content.Context) : View(ctx) {
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
-        // the face sits in the upper middle of the still; take a square around it
-        // the still is cropped tight to the figure, so the face sits low and slightly left
-        val side = Math.min(b.width, b.height).toFloat() * 0.46f
-        val cx = b.width * 0.47f
-        val cy = b.height * 0.55f
-        src.set((cx - side / 2f).toInt(), (cy - side / 2f).toInt(), (cx + side / 2f).toInt(), (cy + side / 2f).toInt())
-        val d = Math.min(w, h)
-        val left = (w - d) / 2f
-        val top = (h - d) / 2f
-        canvas.save()
-        canvas.clipPath(android.graphics.Path().apply { addCircle(w / 2f, h / 2f, d / 2f, android.graphics.Path.Direction.CW) })
-        canvas.drawBitmap(b, src, RectF(left, top, left + d, top + d), p)
-        canvas.restore()
+        // fit the whole head inside the box, keeping its shape; nothing is clipped
+        val s = Math.min(w / b.width, h / b.height)
+        val dw = b.width * s
+        val dh = b.height * s
+        canvas.drawBitmap(b, null, RectF((w - dw) / 2f, (h - dh) / 2f, (w + dw) / 2f, (h + dh) / 2f), p)
     }
 }
 

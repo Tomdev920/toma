@@ -770,9 +770,15 @@ class MainActivity : Activity() {
                 searchRow = null
                 drawAnim?.cancel()
                 drawAnim = null
-                chat.removeRow(drawingRow)
-                drawingRow = null
-                if (ok) finishReply(text, react, reply, picture, pictureBytes, sources) else finishFail(text)
+                val done = Runnable {
+                    if (isFinishing || isDestroyed) return@Runnable
+                    chat.removeRow(drawingRow)
+                    drawingRow = null
+                    if (ok) finishReply(text, react, reply, picture, pictureBytes, sources) else finishFail(text)
+                }
+                // keep the studio bubble on screen long enough to be seen, even on a fast reply
+                val shown = if (drawingRow != null) System.currentTimeMillis() - drawStart else Long.MAX_VALUE
+                if (shown < 2600L) main.postDelayed(done, 2600L - shown) else done.run()
             }
         }.start()
     }
