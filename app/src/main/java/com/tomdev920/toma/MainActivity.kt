@@ -699,11 +699,13 @@ class MainActivity : Activity() {
                 val now = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", java.util.Locale.US)
                     .format(java.util.Date())
                 Log.i("TOMA_MEM", "now=" + now)
+                Log.i("TOMA_IMG", "image flag=" + (if (wantsPicture(text)) "true(bool)" else "auto") +
+                    " for: " + text.take(60))
                 val body = JSONObject()
                     .put("prompt", text)
                     .put("memory", sys)
                     .put("now", now)
-                    .put("image", if (wantsPicture(text)) "true" else "auto")
+                    .put("image", if (wantsPicture(text)) true else "auto")
                     .toString()
                 val conn = URL(API).openConnection() as HttpURLConnection
                 conn.requestMethod = "POST"
