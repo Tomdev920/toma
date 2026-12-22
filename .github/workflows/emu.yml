@@ -108,9 +108,9 @@ jobs:
           sleep 9
           adb exec-out screencap -p > out/7-drawing.png || true
           sleep 26
-          adb shell 'input keyevent KEYCODE_BACK' || true
-          sleep 3
           adb exec-out screencap -p > out/8-picture.png || true
+          sleep 14
+          adb exec-out screencap -p > out/8b-picture.png || true
           adb logcat -c || true
           adb shell 'am start -n com.tomdev920.toma/.MainActivity --es snap alarm-soon' || true
           sleep 80
