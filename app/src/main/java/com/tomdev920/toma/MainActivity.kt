@@ -45,6 +45,8 @@ class MainActivity : Activity() {
     private var lastBandState = "sleepy"
     private var showingCrashScreen = false
 
+    private val facts = ArrayList<String>()
+
     private var snap: String? = null
     private var ask: String? = null
     private var dump = false
@@ -131,6 +133,7 @@ class MainActivity : Activity() {
 
         wireInputs()
         loadThread()
+        loadFacts()
 
         root.viewTreeObserver.addOnGlobalLayoutListener {
             if (isFinishing || isDestroyed) return@addOnGlobalLayoutListener
@@ -458,6 +461,78 @@ class MainActivity : Activity() {
 
     private fun prefs() = getSharedPreferences("tom", Context.MODE_PRIVATE)
 
+    // ---------------------------------------------------------------- memory
+
+    /** What TOMA keeps between launches: the last few turns and a short list of durable facts.
+     *  All of it stays in filesDir / SharedPreferences on this phone. */
+    private fun factsFile() = java.io.File(filesDir, "facts.json")
+
+    private fun loadFacts() {
+        try {
+            val f = factsFile()
+            if (!f.exists()) return
+            val arr = JSONArray(f.readText())
+            for (i in 0 until arr.length()) {
+                val v = arr.optString(i)
+                if (v.isNotEmpty() && facts.size < 12) facts.add(v)
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "loadFacts failed", e)
+        }
+    }
+
+    private fun saveFacts() {
+        try {
+            val arr = JSONArray()
+            for (v in facts) arr.put(v)
+            factsFile().writeText(arr.toString())
+        } catch (e: Exception) {
+            Log.w(TAG, "saveFacts failed", e)
+        }
+    }
+
+    private fun addFact(f: String) {
+        val v = f.trim().take(90)
+        if (v.length < 3) return
+        if (facts.any { it.equals(v, ignoreCase = true) }) return
+        facts.add(v)
+        while (facts.size > 12) facts.removeAt(0)
+        saveFacts()
+    }
+
+    /** Cheap and local: a few Egyptian-Arabic patterns, no second request, no model call. */
+    private fun remember(text: String) {
+        val t = text.replace("\\s+".toRegex(), " ").trim()
+        val rules = listOf(
+            Regex("(?:اسمي|انا اسمى|أنا اسمي)\\s+([^,.،؟!]{2,30})") to "اسمه ",
+            Regex("(?:بحب|بموت في)\\s+([^,.،؟!]{2,45})") to "بيحب ",
+            Regex("(?:ببني|بعمل|بطور|بشتغل على)\\s+([^,.،؟!]{2,50})") to "بيشتغل على ",
+            Regex("(?:بشتغل|بدرس|بشتغل في)\\s+([^,.،؟!]{2,50})") to "بيقول عن نفسه: "
+        )
+        for ((r, label) in rules) {
+            val m = r.find(t) ?: continue
+            addFact(label + m.groupValues[1].trim())
+        }
+    }
+
+    /** The bit of memory that rides along with every request. Kept short on purpose. */
+    private fun memoryBlock(): String {
+        val sb = StringBuilder()
+        if (facts.isNotEmpty()) {
+            sb.append("\n\nحاجات عرفتها عن تامر من الكلام قبل كده (استخدمها بس لما يبقى ليها لازمة):\n")
+            for (f in facts) sb.append("- ").append(f).append("\n")
+        }
+        val ctx = thread.dropLast(1).takeLast(12)
+        if (ctx.isNotEmpty()) {
+            sb.append("\nآخر الكلام بينك وبين تامر، من الأقدم للأحدث:\n")
+            for (m in ctx) {
+                val who = if (m.m) "تامر" else "توما"
+                sb.append(who).append(": ").append(m.t.take(200)).append("\n")
+            }
+        }
+        return sb.toString()
+    }
+
     private fun loadThread() {
         try {
             val s = prefs().getString("thread_v1", null) ?: return
@@ -504,6 +579,7 @@ class MainActivity : Activity() {
             chat.addBubble(text, true, animate = snap == null)
             thread.add(Msg(text, true))
             persist()
+            remember(text)
         }
         respond(text)
     }
@@ -530,7 +606,7 @@ class MainActivity : Activity() {
             var ok = false
             var reply = ""
             try {
-                val body = JSONObject().put("prompt", text).put("system", PERSONA).toString()
+                val body = JSONObject().put("prompt", text).put("system", PERSONA + memoryBlock()).toString()
                 val conn = URL(API).openConnection() as HttpURLConnection
                 conn.requestMethod = "POST"
                 conn.connectTimeout = 20000
