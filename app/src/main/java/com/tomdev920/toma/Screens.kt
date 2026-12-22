@@ -1,0 +1,608 @@
+package com.tomdev920.toma
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.text.InputType
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+
+private fun lp(w: Int, h: Int, weight: Float = 0f): LinearLayout.LayoutParams =
+    LinearLayout.LayoutParams(w, h, weight)
+
+private fun margins(lp: ViewGroup.MarginLayoutParams, l: Float, t: Float, r: Float, b: Float) {
+    lp.setMargins(dpi(l), dpi(t), dpi(r), dpi(b))
+}
+
+/** A view that draws in CSS px units inside its own box. */
+class IconView(ctx: Context, private val cssW: Float, private val cssH: Float, private val block: (Canvas, Paint) -> Unit) : View(ctx) {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+
+    init {
+        setWillNotDraw(false)
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        setMeasuredDimension(dpi(cssW), dpi(cssH))
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        canvas.save()
+        canvas.scale(width / cssW, height / cssH)
+        block(canvas, p)
+        canvas.restore()
+    }
+}
+
+class BatteryView(ctx: Context, private val color: Int) : View(ctx) {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val r = RectF()
+
+    override fun onDraw(canvas: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = dp(1f)
+        p.color = color
+        r.set(dp(0.5f), dp(0.5f), w - dp(0.5f), h - dp(0.5f))
+        canvas.drawRoundRect(r, dp(2.5f), dp(2.5f), p)
+        p.style = Paint.Style.FILL
+        val right = w - dp(1f) - dp(1.6f)
+        val left = right - dp(9f)
+        r.set(left, dp(1f) + dp(1.6f), right, h - dp(1f) - dp(1.6f))
+        canvas.drawRoundRect(r, dp(1f), dp(1f), p)
+    }
+}
+
+fun statusRow(ctx: Context, textColor: Int, batColor: Int): FrameLayout {
+    val row = FrameLayout(ctx)
+    val t = TextView(ctx).apply {
+        text = "9:41"
+        cssText(11f, 600, textColor)
+    }
+    row.addView(t, FrameLayout.LayoutParams(-2, -2, Gravity.START or Gravity.CENTER_VERTICAL))
+    val bat = BatteryView(ctx, batColor)
+    row.addView(bat, FrameLayout.LayoutParams(dpi(17f), dpi(9f), Gravity.END or Gravity.CENTER_VERTICAL))
+    row.setPadding(dpi(24f), 0, dpi(24f), 0)
+    return row
+}
+
+fun homeIndicator(ctx: Context): FrameLayout {
+    val wrap = FrameLayout(ctx)
+    val pill = View(ctx)
+    val p = android.graphics.drawable.ColorDrawable(C.HOME_IND)
+    pill.background = p
+    wrap.addView(pill, FrameLayout.LayoutParams(dpi(112f), dpi(4f), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+        topMargin = dpi(8f)
+    })
+    // rounded 2px
+    pill.background = RRDrawable(C.HOME_IND, radii4(dp(2f)))
+    return wrap
+}
+
+class TypingDotsView(ctx: Context) : View(ctx) {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var t = 0f
+    private var anim: android.animation.ValueAnimator? = null
+
+    init {
+        setWillNotDraw(false)
+        anim = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 1100
+            repeatCount = android.animation.ValueAnimator.INFINITE
+            addUpdateListener {
+                t = it.animatedValue as Float
+                invalidate()
+            }
+            start()
+        }
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        setMeasuredDimension(dpi(5f * 3 + 4f * 2), dpi(5f))
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val d = dp(5f)
+        val gap = dp(4f)
+        p.color = C.DOT_IDLE
+        for (i in 0 until 3) {
+            val phase = (t - i * 0.15f + 1f) % 1f
+            // keyframes: 0%,60%,100% opacity .35 y 0 ; 30% opacity 1 y -2px
+            val k = if (phase < 0.3f) phase / 0.3f else if (phase < 0.6f) 1f - (phase - 0.3f) / 0.3f else 0f
+            val alpha = (0.35f + 0.65f * k)
+            val dy = -dp(2f) * k
+            p.alpha = (alpha * 255).toInt().coerceIn(0, 255)
+            val cx = i * (d + gap) + d / 2f
+            canvas.drawCircle(cx, d / 2f + dy, d / 2f, p)
+        }
+        p.alpha = 255
+    }
+
+    override fun onDetachedFromWindow() {
+        anim?.cancel()
+        super.onDetachedFromWindow()
+    }
+}
+
+/** The 30x30 round button used for the home menu and the chat back arrow. */
+private fun roundButton(ctx: Context, bg: Int, border: Int, borderW: Float, icon: View): FrameLayout {
+    val b = FrameLayout(ctx)
+    b.background = RRDrawable(bg, radii4(dp(15f)), border, dp(borderW))
+    b.addView(icon, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+    return b
+}
+
+fun menuIcon(ctx: Context): View = IconView(ctx, 14f, 14f) { c, p ->
+    p.color = C.ICON_STROKE
+    p.strokeWidth = dp(1.4f)
+    c.drawLine(dp(2f), dp(4f), dp(12f), dp(4f), p)
+    c.drawLine(dp(2f), dp(7f), dp(12f), dp(7f), p)
+    c.drawLine(dp(2f), dp(10f), dp(8f), dp(10f), p)
+}
+
+fun backIcon(ctx: Context): View = IconView(ctx, 14f, 14f) { c, p ->
+    p.color = C.BACK_STROKE
+    p.strokeWidth = dp(1.7f)
+    val path = Path()
+    path.moveTo(dp(5.6f), dp(2.6f))
+    path.lineTo(dp(10f), dp(7f))
+    path.lineTo(dp(5.6f), dp(11.4f))
+    c.drawPath(path, p)
+}
+
+fun micIcon(ctx: Context): View = IconView(ctx, 16f, 16f) { c, p ->
+    p.color = 0xFF8C8677.toInt()
+    p.strokeWidth = dp(1.3f)
+    val r = RectF(dp(6f), dp(2f), dp(10f), dp(9.2f))
+    c.drawRoundRect(r, dp(2f), dp(2f), p)
+    val arc = RectF(dp(3.6f), dp(3.2f), dp(12.4f), dp(12f))
+    c.drawArc(arc, 0f, 180f, false, p)
+    c.drawLine(dp(8f), dp(12f), dp(8f), dp(14.2f), p)
+}
+
+fun sendIcon(ctx: Context): View = IconView(ctx, 16f, 16f) { c, p ->
+    val path = Path()
+    path.moveTo(dp(13.4f), dp(8f))
+    path.lineTo(dp(2.6f), dp(3.1f))
+    path.lineTo(dp(4.5f), dp(8f))
+    path.lineTo(dp(2.6f), dp(12.9f))
+    path.close()
+    p.style = Paint.Style.FILL
+    p.color = 0xFFF6F3EA.toInt()
+    c.drawPath(path, p)
+    p.style = Paint.Style.STROKE
+    p.color = C.OLIVE
+    p.strokeWidth = dp(1.1f)
+    c.drawLine(dp(4.5f), dp(8f), dp(13.4f), dp(8f), p)
+}
+
+fun chatInput(ctx: Context): EditText {
+    val e = EditText(ctx)
+    e.background = null
+    e.hint = "اكتب رسالتك…"
+    e.setHintTextColor(C.FAINT)
+    e.setTextColor(C.INK)
+    e.cssText(12.5f, 400, C.INK)
+    e.inputType = InputType.TYPE_CLASS_TEXT
+    e.isSingleLine = true
+    e.setPadding(dpi(14f), 0, 0, 0)
+    e.setTextSize(TypedValue.COMPLEX_UNIT_PX, dp(12.5f))
+    e.gravity = Gravity.CENTER_VERTICAL or Gravity.START
+    return e
+}
+
+/** The white 48px pill with the input, the mic and the send button. */
+fun dock(ctx: Context, input: EditText, onSend: () -> Unit): LinearLayout {
+    val wrap = LinearLayout(ctx)
+    wrap.orientation = LinearLayout.VERTICAL
+    wrap.setPadding(dpi(20f), dpi(8f), dpi(20f), 0)
+
+    val field = LinearLayout(ctx)
+    field.orientation = LinearLayout.HORIZONTAL
+    field.gravity = Gravity.CENTER_VERTICAL
+    field.setPadding(dpi(6f), 0, dpi(6f), 0)
+    field.background = RRDrawable(
+        C.SURFACE, radii4(dp(24f)), C.FIELD_BORDER, dp(1f), C.FIELD_SHADOW, dp(22f), dp(8f)
+    )
+
+    field.addView(input, LinearLayout.LayoutParams(0, -1, 1f))
+
+    val mic = FrameLayout(ctx)
+    mic.addView(micIcon(ctx), FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+    field.addView(mic, LinearLayout.LayoutParams(dpi(32f), -1))
+
+    val send = FrameLayout(ctx)
+    send.background = RRDrawable(C.OLIVE, radii4(dp(18f)))
+    send.addView(sendIcon(ctx), FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+    send.setOnClickListener { onSend() }
+    field.addView(send, LinearLayout.LayoutParams(dpi(36f), dpi(36f)))
+
+    wrap.addView(field, LinearLayout.LayoutParams(-1, dpi(48f)))
+    return wrap
+}
+
+fun bubbleBackground(mine: Boolean): RRDrawable {
+    return if (mine) {
+        RRDrawable(C.B_OUT_BG, radii4(dp(17f), dp(17f), dp(17f), dp(6f)), C.B_OUT_BG, dp(1f), C.B_OUT_SHADOW, dp(10f), dp(3f))
+    } else {
+        RRDrawable(C.B_IN_BG, radii4(dp(17f), dp(17f), dp(6f), dp(17f)), C.B_IN_BORDER, dp(1f), C.B_IN_SHADOW, dp(8f), dp(2f))
+    }
+}
+
+fun bubble(ctx: Context, text: String, mine: Boolean): TextView {
+    val t = TextView(ctx)
+    t.text = text
+    t.cssText(12f, 400, if (mine) C.B_OUT_TEXT else C.B_IN_TEXT, lineHeight = 1.8f)
+    t.setPadding(dpi(13f), dpi(9f), dpi(13f), dpi(9f))
+    t.background = bubbleBackground(mine)
+    t.textDirection = View.TEXT_DIRECTION_RTL
+    return t
+}
+
+fun bubbleRow(ctx: Context, child: View, mine: Boolean): LinearLayout {
+    val row = LinearLayout(ctx)
+    row.orientation = LinearLayout.HORIZONTAL
+    row.gravity = if (mine) Gravity.END else Gravity.START
+    val p = LinearLayout.LayoutParams(-2, -2)
+    p.width = 0
+    p.weight = 0f
+    row.addView(child, LinearLayout.LayoutParams(-2, -2))
+    return row
+}
+
+/** Home screen — direction 1 of the page. */
+class HomeScreen(private val act: MainActivity) : LinearLayout(act) {
+
+    val charView = CharView(act)
+    lateinit var input: EditText
+        private set
+    private val chipViews = ArrayList<TextView>()
+
+    init {
+        orientation = VERTICAL
+        addView(statusRow(act, C.STATUS_HOME, C.BAT_HOME), lp(-1, dpi(34f)))
+
+        val top = FrameLayout(act)
+        val mark = TextView(act).apply {
+            text = "توم"
+            cssText(15.5f, 800, C.INK, letterSpacingPx = -0.3f)
+        }
+        top.addView(mark, FrameLayout.LayoutParams(-2, -2, Gravity.START or Gravity.CENTER_VERTICAL))
+        val menu = roundButton(act, C.CHIP_BG, C.LINE, 1f, menuIcon(act))
+        top.addView(menu, FrameLayout.LayoutParams(dpi(30f), dpi(30f), Gravity.END or Gravity.CENTER_VERTICAL))
+        top.setPadding(dpi(24f), 0, dpi(24f), 0)
+        addView(top, lp(-1, dpi(44f)))
+
+        // .hero
+        val hero = FrameLayout(act)
+        hero.setPadding(0, dpi(6f), 0, 0)
+        val glow = View(act)
+        glow.background = GlowDrawable()
+        hero.addView(glow, FrameLayout.LayoutParams(dpi(380f), dpi(380f), Gravity.CENTER))
+
+        val stage = FrameLayout(act)
+        val shadow = View(act)
+        shadow.background = EllipseGlowDrawable(74, 60, 40, 0.30f, 0.11f, 0.45f)
+        stage.addView(shadow, FrameLayout.LayoutParams(dpi(140f), dpi(17f), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+            bottomMargin = -dpi(5f)
+        })
+        stage.addView(charView, FrameLayout.LayoutParams(-1, -1))
+        hero.addView(stage, FrameLayout.LayoutParams(dpi(252f), dpi(302f), Gravity.CENTER))
+        addView(hero, lp(-1, 0, 1f))
+
+        // .copy
+        val copy = LinearLayout(act)
+        copy.orientation = VERTICAL
+        copy.gravity = Gravity.CENTER_HORIZONTAL
+        copy.setPadding(dpi(30f), 0, dpi(30f), 0)
+        val h1 = TextView(act).apply {
+            text = "إزيك يا تامر"
+            cssText(25f, 800, C.INK, lineHeight = 1.35f, letterSpacingPx = -0.5f)
+            gravity = Gravity.CENTER
+        }
+        copy.addView(h1, lp(-1, -2))
+        val sub = TextView(act).apply {
+            text = "أنا توم. اسألني أي حاجة، أو اختار من تحت."
+            cssText(12.5f, 400, C.MUTED, lineHeight = 1.7f)
+            gravity = Gravity.CENTER
+        }
+        copy.addView(sub, lp(-1, -2).apply { topMargin = dpi(6f) })
+        addView(copy, lp(-1, -2))
+
+        // .chips
+        val chips = LinearLayout(act)
+        chips.orientation = HORIZONTAL
+        chips.gravity = Gravity.CENTER_HORIZONTAL
+        chips.setPadding(dpi(24f), dpi(15f), dpi(24f), 0)
+        val data = listOf("فكرة مشروع" to "عايز فكرة مشروع", "لخّص يومي" to "لخّص يومي", "اشرحلي حاجة" to "اشرحلي حاجة")
+        data.forEachIndexed { i, pair ->
+            val chip = TextView(act)
+            chip.text = pair.first
+            chip.cssText(11.5f, 600, if (i == 0) C.CHIP_ON_TEXT else C.CHIP_TEXT)
+            chip.setPadding(dpi(13f), dpi(8f), dpi(13f), dpi(8f))
+            chip.background = chipBg(i == 0)
+            chip.setOnClickListener { act.openChat(pair.second) }
+            val p = lp(-2, -2)
+            p.setMargins(dpi(3.5f), 0, dpi(3.5f), 0)
+            chips.addView(chip, p)
+            chipViews.add(chip)
+        }
+        addView(chips, lp(-1, -2))
+
+        input = chatInput(act)
+        val d = dock(act, input, { act.submitFrom(input) })
+        addView(d, lp(-1, -2))
+
+        addView(homeIndicator(act), lp(-1, dpi(24f)))
+    }
+
+    private fun chipBg(on: Boolean): RRDrawable =
+        if (on) RRDrawable(C.DARK, radii4(dp(99f)), C.DARK, dp(1f))
+        else RRDrawable(C.CHIP_BG, radii4(dp(99f)), C.CHIP_BORDER, dp(1f))
+
+    fun setChipSelected(index: Int) {
+        chipViews.forEachIndexed { i, chip ->
+            chip.background = chipBg(i == index)
+            chip.setTextColor(if (i == index) C.CHIP_ON_TEXT else C.CHIP_TEXT)
+        }
+    }
+}
+
+/** Chat screen — direction 3 of the page. */
+class ChatScreen(private val act: MainActivity) : LinearLayout(act) {
+
+    val charView = CharView(act)
+    lateinit var input: EditText
+        private set
+    val threadInner = LinearLayout(act)
+    private val threadScroll = ScrollView(act)
+    private val presence = TextView(act)
+    private val presenceDot = View(act)
+    private val whoRow = LinearLayout(act)
+    private val bandSlot = FrameLayout(act)
+    private val band = FrameLayout(act)
+    private val bandShadow = View(act)
+    var bandHeightDp = 252f
+        private set
+
+    init {
+        orientation = VERTICAL
+
+        addView(statusRow(act, C.STATUS_CHAT, C.BAT_CHAT), lp(-1, dpi(34f)))
+
+        // .band
+        band.setPadding(0, dpi(34f), 0, 0)
+        band.background = VGradientDrawable(intArrayOf(C.BAND1, C.BAND2, C.BAND3), floatArrayOf(0f, 0.58f, 1f))
+
+        bandShadow.background = EllipseGlowDrawable(56, 64, 44, 0.30f, 0.12f, 0.46f)
+        bandShadow.alpha = 0f
+        bandSlot.addView(bandShadow, FrameLayout.LayoutParams(dpi(98f), dpi(15f), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+            bottomMargin = dpi(2f)
+        })
+        bandSlot.addView(charView, FrameLayout.LayoutParams(-1, -1))
+        band.addView(bandSlot, FrameLayout.LayoutParams(-1, dpi(252f + 34f - 76f), Gravity.BOTTOM).apply {
+            bottomMargin = dpi(14f)
+        })
+
+        // .band-top
+        whoRow.orientation = HORIZONTAL
+        whoRow.gravity = Gravity.CENTER_VERTICAL
+        val who = LinearLayout(act)
+        who.orientation = VERTICAL
+        val title = TextView(act).apply {
+            text = "توم"
+            cssText(19f, 800, C.WHO_TITLE, lineHeight = 1.15f, letterSpacingPx = -0.4f)
+        }
+        who.addView(title, lp(-2, -2))
+        val sub = LinearLayout(act)
+        sub.orientation = HORIZONTAL
+        sub.gravity = Gravity.CENTER_VERTICAL
+        presenceDot.background = RRDrawable(C.DOT_ONLINE, radii4(dp(3f)))
+        sub.addView(presenceDot, LinearLayout.LayoutParams(dpi(5f), dpi(5f)).apply { marginEnd = dpi(5f) })
+        presence.text = "متصل دلوقتي"
+        presence.cssText(9.5f, 400, C.WHO_SUB, lineHeight = 1.4f)
+        sub.addView(presence, lp(-2, -2))
+        who.addView(sub, lp(-2, -2))
+        whoRow.addView(who, LinearLayout.LayoutParams(0, -2, 1f))
+        val back = roundButton(act, C.BACK_BG, C.BACK_BORDER, 1f, backIcon(act))
+        back.setOnClickListener { act.goHome() }
+        whoRow.addView(back, LinearLayout.LayoutParams(dpi(30f), dpi(30f)))
+        whoRow.setPadding(dpi(18f), 0, dpi(18f), 0)
+        band.addView(whoRow, FrameLayout.LayoutParams(-1, dpi(44f), Gravity.TOP))
+
+        addView(band, lp(-1, dpi(252f + 34f)).apply { topMargin = -dpi(34f) })
+
+        // .sheet
+        val sheet = LinearLayout(act)
+        sheet.orientation = VERTICAL
+        sheet.background = RRDrawable(
+            C.SHEET1, radii4(dp(24f), dp(24f), 0f, 0f), 0, 0f, C.SHEET_SHADOW, dp(26f), -dp(12f)
+        ) { w, h ->
+            android.graphics.LinearGradient(
+                0f, 0f, 0f, h.toFloat(),
+                intArrayOf(C.SHEET1, C.SHEET2, C.SHEET3),
+                floatArrayOf(0f, 0.58f, 1f),
+                android.graphics.Shader.TileMode.CLAMP
+            )
+        }
+
+        threadInner.orientation = VERTICAL
+        threadInner.gravity = Gravity.BOTTOM
+        threadScroll.isFillViewport = true
+        threadScroll.setPadding(dpi(18f), dpi(16f), dpi(18f), dpi(6f))
+        threadScroll.isVerticalScrollBarEnabled = false
+        threadScroll.addView(threadInner, FrameLayout.LayoutParams(-1, -2))
+        sheet.addView(threadScroll, lp(-1, 0, 1f))
+
+        input = chatInput(act)
+        sheet.addView(dock(act, input, { act.submitFrom(input) }), lp(-1, -2))
+        sheet.addView(homeIndicator(act), lp(-1, dpi(24f)))
+
+        addView(sheet, lp(-1, 0, 1f).apply { topMargin = -dpi(14f) })
+    }
+
+    fun applyBandHeight(h: Float) {
+        if (Math.abs(h - bandHeightDp) < 0.01f) return
+        bandHeightDp = h
+        (band.layoutParams as LinearLayout.LayoutParams).height = dpi(h + 34f)
+        band.requestLayout()
+        val slotLp = bandSlot.layoutParams as FrameLayout.LayoutParams
+        slotLp.height = dpi(h + 34f - 76f)
+        bandSlot.requestLayout()
+    }
+
+    fun setPresenceTyping(typing: Boolean) {
+        if (typing) {
+            presence.text = "بيكتب…"
+            presenceDot.background = RRDrawable(C.DOT_TYPING, radii4(dp(3f)))
+            presenceDot.startAnimation(android.view.animation.AlphaAnimation(1f, 0.35f).apply {
+                duration = 500
+                repeatMode = android.view.animation.Animation.REVERSE
+                repeatCount = android.view.animation.Animation.INFINITE
+            })
+        } else {
+            presence.text = "متصل دلوقتي"
+            presenceDot.background = RRDrawable(C.DOT_ONLINE, radii4(dp(3f)))
+            presenceDot.clearAnimation()
+            presenceDot.alpha = 1f
+        }
+    }
+
+    fun setBandShadow(on: Boolean) {
+        bandShadow.animate().cancel()
+        bandShadow.animate().alpha(if (on) 1f else 0f).setDuration(220).start()
+    }
+
+    fun addBubbleView(v: View, scroll: Boolean = true) {
+        val count = threadInner.childCount
+        val p = LinearLayout.LayoutParams(-1, -2)
+        if (count > 0) p.topMargin = dpi(8f)
+        threadInner.addView(v, p)
+        if (scroll) scrollDown()
+    }
+
+    fun addBubble(text: String, mine: Boolean, animate: Boolean = true, scroll: Boolean = true) {
+        val b = bubble(act, text, mine)
+        val row = bubbleRow(act, b, mine)
+        row.layoutParams = LinearLayout.LayoutParams(-1, -2)
+        if (animate) {
+            row.alpha = 0f
+            row.translationY = dp(6f)
+            row.scaleX = 0.985f
+            row.scaleY = 0.985f
+            row.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(220).start()
+        }
+        addBubbleView(row, scroll)
+    }
+
+    fun addTypingRow(): View {
+        val b = LinearLayout(act)
+        b.orientation = HORIZONTAL
+        b.gravity = Gravity.CENTER_VERTICAL
+        b.setPadding(dpi(15f), dpi(12f), dpi(15f), dpi(12f))
+        b.background = RRDrawable(C.B_IN_BG, radii4(dp(17f), dp(17f), dp(6f), dp(17f)), C.B_IN_BORDER, dp(1f), C.B_IN_SHADOW, dp(8f), dp(2f))
+        b.addView(TypingDotsView(act), LinearLayout.LayoutParams(dpi(23f), dpi(5f)))
+        val row = bubbleRow(act, b, false)
+        row.layoutParams = LinearLayout.LayoutParams(-1, -2)
+        row.tag = "typingRow"
+        addBubbleView(row)
+        return row
+    }
+
+    fun removeTypingRow() {
+        for (i in threadInner.childCount - 1 downTo 0) {
+            val c = threadInner.getChildAt(i)
+            if (c.tag == "typingRow") threadInner.removeViewAt(i)
+        }
+    }
+
+    fun addFailRow(original: String) {
+        val box = LinearLayout(act)
+        box.orientation = VERTICAL
+        box.setPadding(dpi(13f), dpi(9f), dpi(13f), dpi(9f))
+        box.background = RRDrawable(C.FAIL_BG, radii4(dp(17f), dp(17f), dp(6f), dp(17f)), C.FAIL_BORDER, dp(1f), C.B_IN_SHADOW, dp(8f), dp(2f))
+        val msg = TextView(act).apply {
+            text = "الرد مش وصل. جرّب تاني؟"
+            cssText(12f, 400, C.FAIL_TEXT, lineHeight = 1.8f)
+        }
+        box.addView(msg, lp(-2, -2))
+        val retry = TextView(act).apply {
+            text = "جرّب تاني"
+            cssText(11.5f, 700, C.OLIVE)
+            setPadding(0, 0, 0, dpi(1f))
+            background = RRDrawable(0, radii4(0f), argb(0.45f, 62, 74, 51), dp(1f))
+        }
+        box.addView(retry, lp(-2, -2).apply { topMargin = dpi(6f) })
+        val row = bubbleRow(act, box, false)
+        row.layoutParams = LinearLayout.LayoutParams(-1, -2)
+        retry.setOnClickListener {
+            threadInner.removeView(row)
+            act.sendMessage(original)
+        }
+        addBubbleView(row)
+    }
+
+    fun clearThread() {
+        threadInner.removeAllViews()
+    }
+
+    fun scrollDown() {
+        threadScroll.post { threadScroll.fullScroll(View.FOCUS_DOWN) }
+    }
+}
+
+/** No-internet screen. */
+class OfflineScreen(private val act: MainActivity) : LinearLayout(act) {
+
+    init {
+        orientation = VERTICAL
+        background = VGradientDrawable(intArrayOf(C.SHEET1, C.SHEET2, C.SHEET3), floatArrayOf(0f, 0.58f, 1f))
+
+        val art = ImageView(act)
+        art.adjustViewBounds = true
+        art.scaleType = ImageView.ScaleType.FIT_XY
+        try {
+            art.setImageDrawable(android.graphics.drawable.BitmapDrawable(resources, android.graphics.BitmapFactory.decodeStream(act.assets.open("offline_art.png"))))
+        } catch (e: Exception) {
+        }
+        addView(art, lp(-1, -2))
+
+        val sheet = LinearLayout(act)
+        sheet.orientation = VERTICAL
+        sheet.gravity = Gravity.CENTER_HORIZONTAL
+        sheet.setPadding(dpi(26f), dpi(50f), dpi(26f), dpi(26f))
+
+        val line = TextView(act).apply {
+            text = "مفيش نت… بس القطة مستنية."
+            cssText(17f, 600, C.OFF_LINE, lineHeight = 1.6f)
+            gravity = Gravity.CENTER
+        }
+        sheet.addView(line, lp(-2, -2))
+
+        val pill = TextView(act).apply {
+            text = "رجّعني للشات"
+            cssText(14f, 700, C.OFF_PILL_TEXT)
+            gravity = Gravity.CENTER
+            background = RRDrawable(C.OFF_PILL_BG, radii4(dp(24f)), 0, 0f, C.OFF_PILL_SHADOW, dp(18f), dp(8f))
+        }
+        pill.setOnClickListener { act.backFromOffline() }
+        sheet.addView(pill, LinearLayout.LayoutParams(dpi(200f), dpi(48f)).apply { topMargin = dpi(26f) })
+
+        addView(sheet, lp(-1, 0, 1f))
+    }
+}
