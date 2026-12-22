@@ -77,6 +77,12 @@ jobs:
           adb shell "ps -A | grep toma" || true
           adb shell dumpsys activity activities | grep -i -m5 'toma' || true
           adb shell dumpsys meminfo com.tomdev920.toma || true
+          adb shell am start -W -n com.tomdev920.toma/.MainActivity --es snap chat-sleepy --ez freeze true || true
+          sleep 8
+          adb exec-out screencap -p > out/chat.png || true
+          adb shell am start -W -n com.tomdev920.toma/.MainActivity || true
+          sleep 6
+          adb exec-out screencap -p > out/home2.png || true
           adb logcat -d -b all -v time > /tmp/logcat-all.txt || true
           adb logcat -d -b crash -v time > /tmp/logcat-crash.txt || true
           echo "=== crash buffer"; cat /tmp/logcat-crash.txt
