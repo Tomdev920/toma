@@ -157,10 +157,17 @@ class MainActivity : Activity() {
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(C.SHEET3))
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
-        ask = intent?.getStringExtra("ask")
-        snap = intent?.getStringExtra("snap")
-        dump = intent?.getBooleanExtra("dump", false) ?: false
-        freeze = intent?.getBooleanExtra("freeze", false) ?: false
+        // The harness extras (ask/snap/dump/freeze) let any installed app push a message into
+        // his thread and spend a paid request, so they exist only in a debuggable build.
+        val debuggable = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        if (debuggable) {
+            ask = intent?.getStringExtra("ask")
+            snap = intent?.getStringExtra("snap")
+            dump = intent?.getBooleanExtra("dump", false) ?: false
+            freeze = intent?.getBooleanExtra("freeze", false) ?: false
+        } else if (intent?.getStringExtra("snap") != null || intent?.getStringExtra("ask") != null) {
+            Log.w(TAG, "harness extras ignored: release build")
+        }
 
         root = FrameLayout(this)
         root.layoutDirection = View.LAYOUT_DIRECTION_RTL
@@ -1010,15 +1017,22 @@ class MainActivity : Activity() {
                 val r = AlarmScheduler.schedule(this, item)
                 Log.i("TOMA_ALARM", "chat alarm " + hh + ":" + mm + " at=" + r.at +
                     " exact=" + r.exact + " notify=" + r.notifyOk + " dow=" + dow + " label=" + what)
-                // The phone's clock app as a second bell, best effort - never claimed.
-                val sysR = Alarms.setSystemSilently(this, h, mi, what)
-                Log.i("TOMA_ALARM_ROUTE", if (sysR.ok) "system-attempted" else "inapp-only")
                 val when_ = if (dow >= 0) dayName(dow) + " " else ""
-                alarmLine = when {
-                    r.at <= 0L -> "مقدرتش أظبط المنبه على الموبايل ده."
-                    !r.notifyOk -> "الإشعارات مقفولة في الإعدادات، المنبه مش هيظهر غير لما تفتحها."
-                    !r.exact -> String.format("المنبه اتظبط %s%02d:%02d، وممكن يتأخر شوية.", when_, h, mi)
-                    else -> String.format("المنبه اتظبط %s%02d:%02d", when_, h, mi)
+                if (r.at > 0L) {
+                    // ours is in force: never ring twice
+                    Log.i("TOMA_ALARM_ROUTE", "inapp")
+                    alarmLine = when {
+                        !r.notifyOk -> "الإشعارات مقفولة في الإعدادات، المنبه مش هيظهر غير لما تفتحها."
+                        !r.exact -> String.format("المنبه اتظبط %s%02d:%02d، وممكن يتأخر شوية.", when_, h, mi)
+                        else -> String.format("المنبه اتظبط %s%02d:%02d", when_, h, mi)
+                    }
+                } else {
+                    // ours could not be scheduled, so the phone's clock app is the only fallback
+                    val sysR = Alarms.setSystemSilently(this, h, mi, what)
+                    Log.i("TOMA_ALARM_ROUTE", if (sysR.ok) "system-fallback" else "none")
+                    alarmLine = if (sysR.ok)
+                        String.format("المنبه اتظبط %s%02d:%02d في ساعة الموبايل", when_, h, mi)
+                    else "مقدرتش أظبط المنبه على الموبايل ده."
                 }
             } else {
                 Log.i("TOMA_ALARM", "marker rejected, not a 24h HH:MM: " + hh + ":" + mm)
