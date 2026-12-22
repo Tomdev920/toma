@@ -284,7 +284,7 @@ class MainActivity : Activity() {
             // below API 30 there is no ime() inset at all: the bottom inset carries the keyboard there
             val kbUp = ime > 0 || (Build.VERSION.SDK_INT < 30 && bottom > dpi(120f))
             kbState = kbUp
-            Log.i("TOMA_KB", "sdk=" + Build.VERSION.SDK_INT + " ime=" + ime + " bottom=" + bottom + " pad=" + pad + " compact=" + kbState)
+            Log.i("TOMA", "sdk=" + Build.VERSION.SDK_INT + " ime=" + ime + " bottom=" + bottom + " pad=" + pad + " compact=" + kbState)
             home.setCompact(kbState)
             chat.applyBandHeight(bandHeight(kbState))
             insets

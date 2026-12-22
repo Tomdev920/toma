@@ -394,6 +394,11 @@ class HomeScreen(private val act: MainActivity) : LinearLayout(act) {
         addView(chips, lp(-1, -2))
 
         input = chatInput(act)
+        // typing is the one signal that does not depend on how the window reports the keyboard
+        input.setOnFocusChangeListener { _, focused ->
+            android.util.Log.i("TOMA", "home input focus=" + focused)
+            setCompact(focused)
+        }
         val d = dock(act, input, { act.submitFrom(input) })
         dockView = d
         addView(d, lp(-1, -2))
@@ -414,6 +419,7 @@ class HomeScreen(private val act: MainActivity) : LinearLayout(act) {
 
     /** Keyboard up: the copy and chips step aside so the character keeps its full height. */
     fun setCompact(on: Boolean) {
+        android.util.Log.i("TOMA", "home setCompact=" + on)
         val v = if (on) View.GONE else View.VISIBLE
         copyView.visibility = v
         chipsView.visibility = v
