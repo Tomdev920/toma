@@ -148,49 +148,21 @@ private fun roundButton(ctx: Context, bg: Int, border: Int, borderW: Float, icon
     return b
 }
 
-fun menuIcon(ctx: Context): View = IconView(ctx, 14f, 14f) { c, p ->
-    p.color = C.ICON_STROKE
-    p.strokeWidth = dp(1.4f)
-    c.drawLine(dp(2f), dp(4f), dp(12f), dp(4f), p)
-    c.drawLine(dp(2f), dp(7f), dp(12f), dp(7f), p)
-    c.drawLine(dp(2f), dp(10f), dp(8f), dp(10f), p)
+/** The page's own SVG geometry, as vectors, so the icons are the page's icons. */
+fun iconImage(ctx: Context, res: Int, sizeDp: Float): ImageView {
+    val v = ImageView(ctx)
+    v.setImageResource(res)
+    v.layoutParams = LinearLayout.LayoutParams(dpi(sizeDp), dpi(sizeDp))
+    return v
 }
 
-fun backIcon(ctx: Context): View = IconView(ctx, 14f, 14f) { c, p ->
-    p.color = C.BACK_STROKE
-    p.strokeWidth = dp(1.7f)
-    val path = Path()
-    path.moveTo(dp(5.6f), dp(2.6f))
-    path.lineTo(dp(10f), dp(7f))
-    path.lineTo(dp(5.6f), dp(11.4f))
-    c.drawPath(path, p)
-}
+fun menuIcon(ctx: Context): View = iconImage(ctx, R.drawable.ic_menu, 14f)
 
-fun micIcon(ctx: Context): View = IconView(ctx, 16f, 16f) { c, p ->
-    p.color = 0xFF8C8677.toInt()
-    p.strokeWidth = dp(1.3f)
-    val r = RectF(dp(6f), dp(2f), dp(10f), dp(9.2f))
-    c.drawRoundRect(r, dp(2f), dp(2f), p)
-    val arc = RectF(dp(3.6f), dp(3.2f), dp(12.4f), dp(12f))
-    c.drawArc(arc, 0f, 180f, false, p)
-    c.drawLine(dp(8f), dp(12f), dp(8f), dp(14.2f), p)
-}
+fun backIcon(ctx: Context): View = iconImage(ctx, R.drawable.ic_back, 14f)
 
-fun sendIcon(ctx: Context): View = IconView(ctx, 16f, 16f) { c, p ->
-    val path = Path()
-    path.moveTo(dp(13.4f), dp(8f))
-    path.lineTo(dp(2.6f), dp(3.1f))
-    path.lineTo(dp(4.5f), dp(8f))
-    path.lineTo(dp(2.6f), dp(12.9f))
-    path.close()
-    p.style = Paint.Style.FILL
-    p.color = 0xFFF6F3EA.toInt()
-    c.drawPath(path, p)
-    p.style = Paint.Style.STROKE
-    p.color = C.OLIVE
-    p.strokeWidth = dp(1.1f)
-    c.drawLine(dp(4.5f), dp(8f), dp(13.4f), dp(8f), p)
-}
+fun micIcon(ctx: Context): View = iconImage(ctx, R.drawable.ic_mic, 16f)
+
+fun sendIcon(ctx: Context): View = iconImage(ctx, R.drawable.ic_send, 16f)
 
 fun chatInput(ctx: Context): EditText {
     val e = EditText(ctx)

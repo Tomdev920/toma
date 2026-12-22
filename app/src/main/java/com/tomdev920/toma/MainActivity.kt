@@ -6,6 +6,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -13,6 +14,7 @@ import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
@@ -96,6 +98,10 @@ class MainActivity : Activity() {
         chat.charView.freeze = freeze
         home.charView.freeze = freeze
 
+        if (Build.VERSION.SDK_INT >= 30) {
+            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
+        }
+
         root.addView(home, FrameLayout.LayoutParams(-1, -1))
         root.addView(chat, FrameLayout.LayoutParams(-1, -1))
         root.addView(off, FrameLayout.LayoutParams(-1, -1))
@@ -113,6 +119,19 @@ class MainActivity : Activity() {
         root.viewTreeObserver.addOnGlobalLayoutListener {
             val kb = root.height < resources.displayMetrics.heightPixels - dpi(120f)
             chat.applyBandHeight(bandHeight(kb))
+        }
+
+        if (Build.VERSION.SDK_INT >= 30) {
+            root.setOnApplyWindowInsetsListener { v, insets ->
+                val ime = insets.getInsets(WindowInsets.Type.ime()).bottom
+                if (v.paddingBottom != ime) {
+                    v.setPadding(0, 0, 0, ime)
+                    val open = ime > 0
+                    chat.applyBandHeight(bandHeight(open))
+                    if (open) chat.scrollDown()
+                }
+                insets
+            }
         }
 
         registerNetwork()
