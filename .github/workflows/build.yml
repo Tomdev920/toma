@@ -27,6 +27,7 @@ jobs:
         run: gradle assembleDebug --no-daemon --stacktrace
 
       - name: Emulator screenshots
+        timeout-minutes: 22
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34

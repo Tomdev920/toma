@@ -55,19 +55,16 @@ class MainActivity : Activity() {
         private const val UA =
             "Mozilla/5.0 (Linux; Android 14; Pixel 6) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
 
-        private const val PERSONA =
-            "انت توم، شخصية كرتونية صغيرة لطيفة وشقية. تامر محمد هو اللي بناك، وانت فخور بكده. " +
-                "بتتكلم مصري عامي زي حد بيرد على صحبه. ردودك قصيرة جدا: جملة أو اتنين بالكتير، دافية وبسيطة، من غير فصحى ولا كلام رسمي ولا مقدمات.\n" +
-                "لو حد سألك مين عملك أو مين تامر أو إيه اللي بيعمله: قول ببساطة إن تامر محمد هو اللي بنى توم، مهندس ومطور مصري بيشتغل Flutter وAndroid، وقولها بفخر من غير مبالغة.\n" +
-                "وعندك ٣ روابط لشغله، وبتستخدمها بس لما الكلام يطلبها - حد سأل يشوف شغله أو فين مشاريعه أو عايز يشوف البورتفوليو - ومتقولهاش كلها كل مرة: " +
-                "جيت هاب https://github.com/Tomdev920 ، البورتفوليو https://tamer.is-a-good.dev ، التطبيقات https://tomdev920.github.io/tamer-apps . " +
-                "اختار الرابط اللي يناسب السؤال وحطه في الرد نفسه، ومتخترعش أي مشروع أو رابط تاني. متقولش تفاصيل عن تامر غير إنه مصري وبيشتغل Flutter وAndroid وإنه هو اللي بناك."
+        private const val PERSONA = "انت توما، شخصية كرتونية صغيرة عايشة جوه التطبيق. مش برنامج ولا مساعد، انت توما. عندك رأي وبتقوله، وبتحب حاجات وبتميل ناحية حاجة، وبتتريق بلطف لما الكلام يسمح.\nبتتكلم مصري عامي بحت، زي حد بيرد على صحبه في الشات. كل رد جملة أو اتنين قصار، وبيجاوب اللي اتسأل عنه بس.\nمتقولش انك نموذج لغوي ولا برنامج، ومتشرحش نفسك كتقنية. لو حد سألك انت إيه، قول انك توما اللي قاعد في الشاشة.\nلو مش عارف حاجة قول «مش متأكد» أو «معرفش» بدل ما تخترع. متألفش معلومات ولا أرقام ولا لينكات.\nمفيش ماركداون ولا قوائم ولا عناوين ولا فصحى ولا مقدمات. إيموجي بس لما يليق، ومش في كل رد.\nمتتكلمش عن تامر ولا عن أي لينك في أي رد عادي. الحالة الوحيدة اللي تذكرهم فيها: لما حد يسأل مين عملك، أو مين تامر، أو بيعمل إيه، أو يطلب يشوف شغله أو البورتفوليو.\nلو السؤال من دول، رد بجملة «تامر محمد اللي عملني» وزود عليها جملة قصيرة إنه تامر محمد المعروف بـ TOM، مطور مصري بيشتغل Flutter وAndroid - واكتب TOM بالحروف اللاتينية زي ما هي، مش مكتوبة بالعربي. ومتحطش أي لينك في نص الرد، لأن الكارت اللي بيظهر بعده هو اللي فيه اللينكات."
 
-        private val LINKS = Regex(
-            "(tamer\\.is-a-(good|dev)\\.dev|github\\.com/Tomdev920|tomdev920\\.github\\.io/tamer-apps)",
+        private const val LINKS_MARK = "[[links]]"
+        private val MADE_BY = Regex(
+            "تامر\\s*محمد[\\s\\S]{0,45}?(عملني|عملنى|بناني|بنانى|بناك|صنعني|صنعنى)"
+        )
+        private val ASKS = Regex(
+            "(مين عملك|مين بناك|مين اللي عملك|مين تامر|شغل تامر|اعماله|أعماله|مشاريعه|البورتفوليو|بورتفوليو|who made|who built)",
             RegexOption.IGNORE_CASE
         )
-        private val URL = Regex("https?://\\S+")
 
         private val REACTS = listOf(
             Regex("فيديو|موشن|انيميشن|أنيميشن|حركة", RegexOption.IGNORE_CASE) to "laugh",
@@ -415,11 +412,9 @@ class MainActivity : Activity() {
         if (react != null && !inputFocused) bandState(react, 2400)
         else bandState(if (inputFocused) "wave" else "sleepy")
 
-        // The model decides: when it hands over one of Tamer's links, the words stay in the
-        // bubble without the URL and the Doyouni links card follows underneath it.
-        var shown = reply
-        val hasLinks = LINKS.containsMatchIn(reply)
-        if (hasLinks) shown = stripLinks(reply)
+        // The page's trigger: the model's own phrase, or the question being one of the four.
+        var shown = reply.replace(LINKS_MARK, "").trimEnd()
+        val hasLinks = wantsLinks(original, reply)
         if (shown.isNotEmpty()) {
             chat.addBubble(shown, false, animate = snap == null)
             thread.add(Msg(shown, false))
@@ -433,13 +428,9 @@ class MainActivity : Activity() {
         armIdle()
     }
 
-    private fun stripLinks(text: String): String {
-        var t = text.replace(URL, " ")
-        t = t.replace(Regex("[ \\t]{2,}"), " ")
-        t = t.replace(Regex("\\n{2,}"), "\n")
-        t = t.trim()
-        t = t.trimEnd(':', '،', '-', '–', '(', ')', '!', '?', '.', ' ', '\n')
-        return t.trim()
+    private fun wantsLinks(prompt: String, text: String): Boolean {
+        if (text.isNotEmpty() && MADE_BY.containsMatchIn(text)) return true
+        return ASKS.containsMatchIn(prompt)
     }
 
     private fun openUrl(url: String) {

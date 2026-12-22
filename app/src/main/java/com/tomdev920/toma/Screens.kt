@@ -333,7 +333,7 @@ class HomeScreen(private val act: MainActivity) : LinearLayout(act) {
 
         val top = FrameLayout(act)
         val mark = TextView(act).apply {
-            text = "توم"
+            text = "TOMA"
             cssText(15.5f, 800, C.INK, letterSpacingPx = -0.3f)
         }
         top.addView(mark, FrameLayout.LayoutParams(-2, -2, Gravity.START or Gravity.CENTER_VERTICAL))
@@ -459,7 +459,7 @@ class ChatScreen(private val act: MainActivity) : LinearLayout(act) {
         val who = LinearLayout(act)
         who.orientation = VERTICAL
         val title = TextView(act).apply {
-            text = "توم"
+            text = "TOMA"
             cssText(19f, 800, C.WHO_TITLE, lineHeight = 1.15f, letterSpacingPx = -0.4f)
         }
         who.addView(title, lp(-2, -2))

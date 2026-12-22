@@ -25,16 +25,16 @@ adb install -r -t "$APK" || adb install -r "$APK"
 adb shell pm list packages | grep -q "$PKG" && echo "installed: $PKG"
 adb shell dumpsys package "$PKG" | grep -m1 versionName || true
 
-shot() { adb exec-out screencap -p > "shots/$1.png"; echo "shot $1 $(stat -c%s "shots/$1.png")"; }
+shot() { timeout 40 adb exec-out screencap -p > "shots/$1.png"; echo "shot $1 $(stat -c%s "shots/$1.png")"; }
 
 launch() {
   adb shell am force-stop "$PKG"
-  adb shell am start -W -n "$PKG/.MainActivity" "$@" >/dev/null
+  timeout 60 adb shell am start -W -n "$PKG/.MainActivity" "$@" >/dev/null
   sleep 3
 }
 
 tap_text() {
-  adb shell uiautomator dump "/sdcard/ui-$1.xml" >/dev/null 2>&1
+  timeout 40 adb shell uiautomator dump "/sdcard/ui-$1.xml" >/dev/null 2>&1
   adb pull "/sdcard/ui-$1.xml" "shots/ui-$1.xml" >/dev/null 2>&1
   python3 tools/tap_text.py "shots/ui-$1.xml" "$2"
 }
@@ -87,7 +87,7 @@ echo "--- reply ---"; cat shots/reply.txt
 
 # --- the links card: ask for his work so the model hands over a link ---
 adb logcat -c
-launch --es ask "عايز أشوف شغلك ومشاريعك، ابعتلي اللينكات"
+launch --es ask "مين عملك؟"
 for i in $(seq 1 45); do
   C=$(adb logcat -d -s TOMA_CARD | tr -d '\r')
   [ -n "$C" ] && break
