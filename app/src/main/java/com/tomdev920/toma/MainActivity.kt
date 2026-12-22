@@ -66,6 +66,13 @@ class MainActivity : Activity() {
         private const val PERSONA = "انت توما، شخصية كرتونية صغيرة عايشة جوه التطبيق. مش برنامج ولا مساعد، انت توما. عندك رأي وبتقوله، وبتحب حاجات وبتميل ناحية حاجة، وبتتريق بلطف لما الكلام يسمح.\nبتتكلم مصري عامي بحت، زي حد بيرد على صحبه في الشات. كل رد جملة أو اتنين قصار، وبيجاوب اللي اتسأل عنه بس.\nمتقولش انك نموذج لغوي ولا برنامج، ومتشرحش نفسك كتقنية. لو حد سألك انت إيه، قول انك توما اللي قاعد في الشاشة.\nلو مش عارف حاجة قول «مش متأكد» أو «معرفش» بدل ما تخترع. متألفش معلومات ولا أرقام ولا لينكات.\nمفيش ماركداون ولا قوائم ولا عناوين ولا فصحى ولا مقدمات. إيموجي بس لما يليق، ومش في كل رد.\nمتتكلمش عن تامر ولا عن أي لينك في أي رد عادي. الحالة الوحيدة اللي تذكرهم فيها: لما حد يسأل مين عملك، أو مين تامر، أو بيعمل إيه، أو يطلب يشوف شغله أو البورتفوليو.\nلو السؤال من دول، رد بجملة «تامر محمد اللي عملني» وزود عليها جملة قصيرة إنه تامر محمد المعروف بـ TOM، مطور مصري بيشتغل Flutter وAndroid - واكتب TOM بالحروف اللاتينية زي ما هي، مش مكتوبة بالعربي. ومتحطش أي لينك في نص الرد، لأن الكارت اللي بيظهر بعده هو اللي فيه اللينكات."
 
         private const val LINKS_MARK = "[[links]]"
+        private val ALARM_MARK = Regex("\\[\\[alarm:\\s*(\\d{1,2}):(\\d{2})\\s*\\|([^\\]]*)\\]\\]")
+        private val PICTURE = Regex(
+            "ارسم|ارسمو|صورلي|صورة|صوره|اعمل صور|ارسملي|draw|picture|image",
+            RegexOption.IGNORE_CASE
+        )
+
+        private fun wantsPicture(text: String): Boolean = PICTURE.containsMatchIn(text)
         private val MADE_BY = Regex(
             "تامر\\s*محمد[\\s\\S]{0,45}?(عملني|عملنى|بناني|بنانى|بناك|صنعني|صنعنى)"
         )
@@ -639,11 +646,19 @@ class MainActivity : Activity() {
                 Log.i("TOMA_MEM", "system chars=" + sys.length + " facts=" + facts.size +
                     " turns=" + Math.min(12, Math.max(0, thread.size - 1)))
                 Log.i("TOMA_MEM", sys.takeLast(1200))
-                val body = JSONObject().put("prompt", text).put("system", sys).toString()
+                val now = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", java.util.Locale.US)
+                    .format(java.util.Date())
+                Log.i("TOMA_MEM", "now=" + now)
+                val body = JSONObject()
+                    .put("prompt", text)
+                    .put("memory", sys)
+                    .put("now", now)
+                    .put("image", if (wantsPicture(text)) "true" else "auto")
+                    .toString()
                 val conn = URL(API).openConnection() as HttpURLConnection
                 conn.requestMethod = "POST"
-                conn.connectTimeout = 20000
-                conn.readTimeout = 20000
+                conn.connectTimeout = 60000
+                conn.readTimeout = 60000
                 conn.doOutput = true
                 conn.setRequestProperty("Content-Type", "application/json")
                 conn.setRequestProperty("User-Agent", UA)
@@ -684,12 +699,27 @@ class MainActivity : Activity() {
         if (react != null && !inputFocused) bandState(react, 2400)
         else bandState(if (inputFocused) "wave" else "sleepy")
 
-        val shown = reply.replace(LINKS_MARK, "").trimEnd()
+        var shown = reply.replace(LINKS_MARK, "").trimEnd()
+        var alarmLine: String? = null
+        val am = ALARM_MARK.find(shown)
+        if (am != null) {
+            shown = shown.replace(am.value, "").trimEnd()
+            val h = am.groupValues[1].toIntOrNull()
+            val mi = am.groupValues[2].toIntOrNull()
+            val what = am.groupValues[3].trim().ifEmpty { "المنبه توما جمبك" }
+            if (h != null && mi != null && h in 0..23 && mi in 0..59) {
+                val r = Alarms.set(this, h, mi, what)
+                Log.i("TOMA_ALARM", "chat alarm " + h + ":" + mi + " ok=" + r.ok + " route=" + r.route)
+                alarmLine = if (r.ok) String.format("المنبه اتظبط %02d:%02d", h, mi)
+                else "مش عارف أظبط المنبه على الموبايل ده."
+            }
+        }
         val hasLinks = wantsLinks(original, reply)
         if (shown.isNotEmpty()) {
             chat.addBubble(shown, false, animate = snap == null)
             thread.add(Msg(shown, false))
         }
+        if (alarmLine != null) chat.addBubble(alarmLine, false, animate = snap == null)
         if (hasLinks) {
             chat.addLinksRow { url -> openUrl(url) }
             Log.i("TOMA_CARD", "links")
