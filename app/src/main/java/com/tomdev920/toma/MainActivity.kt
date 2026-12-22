@@ -759,10 +759,15 @@ class MainActivity : Activity() {
                 val what = am.groupValues[3].trim().ifEmpty { "المنبه توما جمبك" }
                 AlarmNotifier.ensureChannel(this)
                 val item = AlarmStore.add(this, h, mi, what)
-                val at = AlarmScheduler.schedule(this, item)
-                Log.i("TOMA_ALARM", "chat alarm " + hh + ":" + mm + " at=" + at + " label=" + what)
-                alarmLine = if (at > 0L) String.format("المنبه اتظبط %02d:%02d", h, mi)
-                else "مقدرتش أظبط المنبه على الموبايل ده."
+                val r = AlarmScheduler.schedule(this, item)
+                Log.i("TOMA_ALARM", "chat alarm " + hh + ":" + mm + " at=" + r.at +
+                    " exact=" + r.exact + " notify=" + r.notifyOk + " label=" + what)
+                alarmLine = when {
+                    r.at <= 0L -> "مقدرتش أظبط المنبه على الموبايل ده."
+                    !r.notifyOk -> "الإشعارات مقفولة في الإعدادات، المنبه مش هيظهر غير لما تفتحها."
+                    !r.exact -> String.format("المنبه اتظبط %02d:%02d، وممكن يتأخر شوية.", h, mi)
+                    else -> String.format("المنبه اتظبط %02d:%02d", h, mi)
+                }
             } else {
                 Log.i("TOMA_ALARM", "marker rejected, not a 24h HH:MM: " + hh + ":" + mm)
             }
@@ -885,8 +890,8 @@ class MainActivity : Activity() {
                     cal.get(java.util.Calendar.MINUTE),
                     "تذكير تجربة"
                 )
-                val at = AlarmScheduler.scheduleAt(this, item, cal.timeInMillis)
-                Log.i("TOMA_ALARM", "harness alarm at=" + at)
+                val r = AlarmScheduler.scheduleAt(this, item, cal.timeInMillis)
+                Log.i("TOMA_ALARM", "harness alarm at=" + r.at + " exact=" + r.exact + " notify=" + r.notifyOk)
             }
             "alarm-set" -> {
                 openAlarm()

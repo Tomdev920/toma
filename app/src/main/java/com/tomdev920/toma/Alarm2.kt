@@ -116,8 +116,53 @@ object AlarmScheduler {
         )
     }
 
-    /** Returns the wall clock time it will fire, or 0 when the platform refused. */
-    fun schedule(ctx: Context, item: AlarmItem): Long {
+    data class Scheduled(val at: Long, val exact: Boolean, val notifyOk: Boolean)
+
+    private fun notificationsAllowed(ctx: Context): Boolean {
+        return try {
+            if (Build.VERSION.SDK_INT < 33) true
+            else ctx.checkSelfPermission("android.permission.POST_NOTIFICATIONS") ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+        } catch (t: Throwable) {
+            true
+        }
+    }
+
+    /** Exact when the platform allows it, inexact when it does not, never a throw. */
+    fun schedule(ctx: Context, item: AlarmItem): Scheduled {
+        val at = triggerAt(item.hour, item.minute)
+        return fire(ctx, item, at)
+    }
+
+    private fun fire(ctx: Context, item: AlarmItem, at: Long): Scheduled {
+        val notifyOk = notificationsAllowed(ctx)
+        return try {
+            val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            val pi = firePending(ctx, item)
+            var exact = true
+            if (Build.VERSION.SDK_INT >= 31) {
+                if (!am.canScheduleExactAlarms()) {
+                    exact = false
+                    am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+                } else {
+                    am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+                }
+            } else if (Build.VERSION.SDK_INT >= 23) {
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+            } else {
+                am.setExact(AlarmManager.RTC_WAKEUP, at, pi)
+            }
+            Log.i("TOMA_ALARM", "scheduled id=" + item.id + " at=" + at + " exact=" + exact +
+                " notify=" + notifyOk + " label=" + item.label)
+            Scheduled(at, exact, notifyOk)
+        } catch (t: Throwable) {
+            Log.w("TOMA_ALARM", "schedule failed: " + t.javaClass.simpleName + " " + t.message)
+            Scheduled(0L, false, notifyOk)
+        }
+    }
+
+    @Deprecated("kept for the old call shape")
+    fun scheduleOld(ctx: Context, item: AlarmItem): Long {
         val at = triggerAt(item.hour, item.minute)
         return try {
             val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
@@ -136,17 +181,7 @@ object AlarmScheduler {
     }
 
     /** Used by the snapshot harness to fire one alarm a fixed number of seconds from now. */
-    fun scheduleAt(ctx: Context, item: AlarmItem, atMillis: Long): Long {
-        return try {
-            val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-            am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, firePending(ctx, item))
-            Log.i("TOMA_ALARM", "scheduledAt id=" + item.id + " at=" + atMillis)
-            atMillis
-        } catch (t: Throwable) {
-            Log.w("TOMA_ALARM", "scheduleAt failed: " + t.javaClass.simpleName + " " + t.message)
-            0L
-        }
-    }
+    fun scheduleAt(ctx: Context, item: AlarmItem, atMillis: Long): Scheduled = fire(ctx, item, atMillis)
 
     fun cancel(ctx: Context, item: AlarmItem) {
         try {
@@ -280,7 +315,18 @@ object AlarmNotifier {
             b.setPriority(Notification.PRIORITY_MAX)
             b.setDefaults(Notification.DEFAULT_ALL)
         }
-        nm.notify(NOTIF_ID, b.build())
+        try {
+            nm.notify(NOTIF_ID, b.build())
+        } catch (t: Throwable) {
+            // API 34+ may refuse a full screen intent; fall back to a plain heads-up
+            Log.w("TOMA_ALARM", "notify with full screen failed: " + t.javaClass.simpleName)
+            try {
+                b.setFullScreenIntent(null, false)
+                nm.notify(NOTIF_ID, b.build())
+            } catch (t2: Throwable) {
+                Log.w("TOMA_ALARM", "notify failed: " + t2.javaClass.simpleName)
+            }
+        }
     }
 
     fun stop(ctx: Context) {
