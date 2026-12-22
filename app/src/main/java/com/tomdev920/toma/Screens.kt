@@ -428,6 +428,7 @@ class ChatScreen(private val act: MainActivity) : LinearLayout(act) {
     var bandHeightDp = 252f
         private set
     private var topInset = 0
+    private var bandApplied = false
 
     init {
         orientation = VERTICAL
@@ -504,7 +505,9 @@ class ChatScreen(private val act: MainActivity) : LinearLayout(act) {
     }
 
     fun applyBandHeight(h: Float) {
+        if (Math.abs(h - bandHeightDp) < 0.01f && bandApplied) return
         bandHeightDp = h
+        bandApplied = true
         val total = h + topInset / DENSITY
         (band.layoutParams as LinearLayout.LayoutParams).height = topInset + dpi(total)
         band.requestLayout()
@@ -518,6 +521,7 @@ class ChatScreen(private val act: MainActivity) : LinearLayout(act) {
         if (px == topInset) return
         topInset = px
         band.setPadding(0, topInset, 0, 0)
+        bandApplied = false
         applyBandHeight(bandHeightDp)
     }
 

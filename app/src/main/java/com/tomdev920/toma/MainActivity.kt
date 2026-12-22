@@ -39,6 +39,7 @@ class MainActivity : Activity() {
     private var busy = false
     private var inputFocused = false
     private var wasInChat = false
+    private var kbState = false
     private var idleRunnable: Runnable? = null
     private var bandRunnable: Runnable? = null
     private var lastBandState = "sleepy"
@@ -84,6 +85,12 @@ class MainActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         edgeToEdge()
 
+        val trace = Crash.lastTrace(this)
+        if (trace != null) {
+            showCrashScreen(trace)
+            return
+        }
+
         ask = intent?.getStringExtra("ask")
         snap = intent?.getStringExtra("snap")
         dump = intent?.getBooleanExtra("dump", false) ?: false
@@ -119,7 +126,10 @@ class MainActivity : Activity() {
 
         root.viewTreeObserver.addOnGlobalLayoutListener {
             val kb = root.height < resources.displayMetrics.heightPixels - dpi(120f)
-            chat.applyBandHeight(bandHeight(kb))
+            if (kb != kbState) {
+                kbState = kb
+                chat.applyBandHeight(bandHeight(kb))
+            }
         }
 
         root.setOnApplyWindowInsetsListener { v, insets ->
@@ -162,6 +172,24 @@ class MainActivity : Activity() {
             armIdle()
         }
         if (dump) main.postDelayed({ dumpRects() }, 1200)
+    }
+
+    private fun showCrashScreen(trace: String) {
+        val scroll = android.widget.ScrollView(this)
+        val tv = android.widget.TextView(this)
+        tv.text = "TOMA crashed last time:\n\n" + trace
+        tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, dp(9f))
+        tv.setTextColor(0xFF101010.toInt())
+        tv.setPadding(dpi(12f), dpi(12f), dpi(12f), dpi(12f))
+        tv.setTextIsSelectable(true)
+        scroll.addView(tv)
+        scroll.setBackgroundColor(0xFFF7F3E8.toInt())
+        scroll.setOnLongClickListener {
+            Crash.clear(this)
+            recreate()
+            true
+        }
+        setContentView(scroll)
     }
 
     fun homeScreen(): HomeScreen = home
