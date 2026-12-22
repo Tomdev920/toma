@@ -21,6 +21,7 @@ import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.TextView
 import org.json.JSONArray
 import org.json.JSONObject
@@ -56,6 +57,8 @@ class MainActivity : Activity() {
     private var drawStart = 0L
     private var searchRow: View? = null
     private var chatPill: View? = null
+    private var unreadBadge: TextView? = null
+    private var unread = 0
 
     private var snap: String? = null
     private var ask: String? = null
@@ -145,22 +148,37 @@ class MainActivity : Activity() {
         root.addView(off, FrameLayout.LayoutParams(-1, -1))
         chat.visibility = View.GONE
         off.visibility = View.GONE
-        // one tap back to the conversation, from any screen that is not the chat
-        val pill = TextView(this)
-        pill.text = "رجوع للشات"
-        pill.cssText(12.5f, 600, 0xFFF7F4EA.toInt())
-        pill.gravity = Gravity.CENTER
-        pill.setPadding(dpi(18f), dpi(10f), dpi(18f), dpi(10f))
-        pill.background = RRDrawable(
-            C.OLIVE, radii4(dp(99f), dp(99f), dp(99f), dp(99f)),
-            0x40FFFFFF, dp(1f), 0x2E2E3227, dp(10f), dp(3f)
+        // one tap back to the conversation, from any screen that is not the chat.
+        // Design 2: a small white capsule floating bottom-right, Toma's cut-out face,
+        // the label «كمّل شاتنا», and a real unread count when there is one.
+        val capsule = LinearLayout(this)
+        capsule.orientation = LinearLayout.HORIZONTAL
+        capsule.gravity = Gravity.CENTER_VERTICAL
+        capsule.setPadding(dpi(9f), dpi(6f), dpi(15f), dpi(6f))
+        capsule.background = RRDrawable(
+            0xFFFFFFFF.toInt(), radii4(dp(24f), dp(24f), dp(24f), dp(24f)),
+            0x121C1B17, dp(1f), 0x2E3C301C, dp(14f), dp(4f)
         )
-        pill.isClickable = true
-        pill.setOnClickListener { openChat(null) }
-        pressScale(pill)
-        chatPill = pill
-        root.addView(pill, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
-            bottomMargin = dpi(104f)
+        capsule.isClickable = true
+        capsule.setOnClickListener { openChat(null) }
+        pressScale(capsule, 0.96f)
+        capsule.addView(RoundFace(this), LinearLayout.LayoutParams(dpi(30f), dpi(30f)).apply { marginEnd = dpi(7f) })
+        val capLabel = TextView(this)
+        capLabel.text = "كمّل شاتنا"
+        capLabel.cssText(12.5f, 600, C.INK)
+        capsule.addView(capLabel, LinearLayout.LayoutParams(-2, -2))
+        val badge = TextView(this)
+        badge.cssText(10f, 700, 0xFFF7F4EA.toInt())
+        badge.gravity = Gravity.CENTER
+        badge.setPadding(dpi(5f), 0, dpi(5f), dpi(1f))
+        badge.background = RRDrawable(C.OLIVE, radii4(dp(99f)))
+        badge.visibility = View.GONE
+        capsule.addView(badge, LinearLayout.LayoutParams(-2, dpi(17f)).apply { marginStart = dpi(7f) })
+        unreadBadge = badge
+        chatPill = capsule
+        root.addView(capsule, FrameLayout.LayoutParams(-2, dpi(48f), Gravity.BOTTOM or Gravity.RIGHT).apply {
+            bottomMargin = dpi(92f)
+            rightMargin = dpi(16f)
         })
         setContentView(root)
         try {
@@ -492,9 +510,17 @@ class MainActivity : Activity() {
 
     private fun updateChatPill() {
         chatPill?.visibility = if (chat.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+        val b = unreadBadge ?: return
+        if (unread > 0) {
+            b.text = if (unread > 9) "٩+" else unread.toString()
+            b.visibility = View.VISIBLE
+        } else {
+            b.visibility = View.GONE
+        }
     }
 
     fun openChat(firstText: String?) {
+        unread = 0
         idleRunnable?.let { main.removeCallbacks(it) }
         home.visibility = View.GONE
         off.visibility = View.GONE
@@ -932,6 +958,10 @@ class MainActivity : Activity() {
             Log.i("TOMA_CARD", "links")
         }
         persist()
+        if (chat.visibility != View.VISIBLE) {
+            unread++
+            updateChatPill()
+        }
         busy = false
         armIdle()
     }
