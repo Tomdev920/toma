@@ -6,7 +6,7 @@ on:
 jobs:
   emu:
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -15,81 +15,83 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq libpulse0 libgl1 libglu1-mesa libnss3 libxcursor1 libxdamage1 libxrandr2 libxi6 libxinerama1 libxcomposite1 libasound2t64 2>/dev/null \
             || sudo apt-get install -y -qq libpulse0 libgl1 libglu1-mesa libnss3 libxcursor1 libxdamage1 libxrandr2 libxi6 libxinerama1 libxcomposite1 libasound2
-          echo "--- kvm:"; ls -l /dev/kvm || echo "no /dev/kvm"
-          echo "--- vmx/svm flags: $(grep -c -E 'vmx|svm' /proc/cpuinfo || true)"
+          ls -l /dev/kvm || echo "no /dev/kvm"
 
       - name: Create an Android 10 (API 29) AVD
         run: |
-          echo "ANDROID_HOME=$ANDROID_HOME"; ls "$ANDROID_HOME" || true
           export ANDROID_AVD_HOME="$HOME/.android/avd"
           mkdir -p "$ANDROID_AVD_HOME"
           TOOLS=$(dirname "$(find "$ANDROID_HOME" -name sdkmanager -type f | head -1)")
-          echo "cmdline-tools at $TOOLS"
           export PATH="$TOOLS:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
           yes | sdkmanager --licenses > /dev/null 2>&1 || true
           sdkmanager --install "platform-tools" "system-images;android-29;default;x86_64" > /dev/null
           echo no | avdmanager create avd --force -n t29 --package "system-images;android-29;default;x86_64" --device pixel_2
-          echo "--- avd created"; ls -l "$ANDROID_AVD_HOME" || true
-          echo "--- any t29.ini on the box:"; find / -name 't29.ini' 2>/dev/null | head
+          ls -l "$ANDROID_AVD_HOME"
 
-      - name: Boot it, install the published APK, launch, collect the log
-        timeout-minutes: 13
+      - name: Boot it, install the published APK, exercise memory, collect everything
+        timeout-minutes: 20
         run: |
           set -x
           export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
           export ANDROID_AVD_HOME="$HOME/.android/avd"
-          ls -l "$ANDROID_AVD_HOME" || true
-          adb version
-          id
-          sudo chmod 666 /dev/kvm 2>/dev/null || true
-          ls -l /dev/kvm || true
+          mkdir -p out
           if [ -e /dev/kvm ]; then ACCEL=on; else ACCEL=off; fi
-          echo "accel=$ACCEL"
           $ANDROID_HOME/emulator/emulator -avd t29 -no-window -no-audio -no-boot-anim -no-snapshot \
             -gpu swiftshader_indirect -memory 2048 -accel "$ACCEL" \
             -camera-back none -camera-front none > /tmp/emu.log 2>&1 &
           sleep 25
-          echo "=== emulator startup log (first 25s)"; tail -30 /tmp/emu.log
+          echo "=== emulator startup log"; tail -20 /tmp/emu.log
           adb start-server
-          timeout 90 adb wait-for-device || true
+          timeout 120 adb wait-for-device || true
           ok=0
-          for i in $(seq 1 180); do
+          for i in $(seq 1 90); do
             b=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')
             if [ "$b" = "1" ]; then ok=1; echo "booted after $((i*5))s"; break; fi
-            if [ $((i % 12)) -eq 0 ]; then echo "waiting $((i*5))s; emulator alive: $(pgrep -c qemu-system || true)"; fi
             sleep 5
           done
-          echo "=== emulator log tail"; tail -60 /tmp/emu.log
+          echo "=== emulator log tail"; tail -30 /tmp/emu.log
           if [ "$ok" != "1" ]; then echo "NEVER BOOTED"; exit 1; fi
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
-          adb shell getprop ro.build.version.sdk
-          adb shell wm size
-          adb shell wm density
-          curl -sSL -o /tmp/rel.apk "https://github.com/Tomdev920/toma/releases/download/apk-latest/app-release.apk"
+          echo "=== sdk $(adb shell getprop ro.build.version.sdk | tr -d '\r')"
+          curl -sS -o /tmp/rel.apk "https://github.com/Tomdev920/toma/releases/download/apk-latest/app-release.apk"
           ls -l /tmp/rel.apk
           adb install -r /tmp/rel.apk
           adb logcat -c || true
-          adb shell am start -W -n com.tomdev920.toma/.MainActivity || echo "am start failed"
-          sleep 12
-          adb exec-out screencap -p > /tmp/after-launch.png || true
-          adb shell "ps -A | grep toma" || true
-          adb shell dumpsys activity activities | grep -i -m5 'toma' || true
-          adb shell dumpsys meminfo com.tomdev920.toma || true
-          adb shell am start -W -n com.tomdev920.toma/.MainActivity --es snap chat-sleepy --ez freeze true || true
-          sleep 8
-          adb exec-out screencap -p > out/chat.png || true
+
+          # 1. a first message that contains two durable facts
+          adb shell am start -W -n com.tomdev920.toma/.MainActivity --es ask "اسمي تامر وببني تطبيق اسمه توما" || true
+          sleep 16
+          adb exec-out screencap -p > out/1-first.png || true
+          adb logcat -d -s TOMA_MEM TOMA_FACTS TOMA -v time > out/log-1.txt || true
+          adb shell dumpsys meminfo com.tomdev920.toma > out/meminfo-1.txt || true
+
+          # 2. kill the process completely and start it again
+          adb shell am force-stop com.tomdev920.toma
+          sleep 3
+          adb shell "ps -A | grep toma" || echo "process gone"
           adb shell am start -W -n com.tomdev920.toma/.MainActivity || true
+          sleep 10
+          adb exec-out screencap -p > out/2-relaunch-home.png || true
+
+          # 3. open the chat again: the thread should be there
+          adb shell input tap 540 1672 || true
           sleep 6
-          adb exec-out screencap -p > out/home2.png || true
+          adb exec-out screencap -p > out/3-chat-restored.png || true
+
+          # 4. ask something that only works if it remembers
+          adb shell am start -W -n com.tomdev920.toma/.MainActivity --es ask "فاكر اسمي؟" || true
+          sleep 16
+          adb exec-out screencap -p > out/4-recall.png || true
+          adb logcat -d -s TOMA_MEM TOMA_FACTS TOMA -v time > out/log-2.txt || true
           adb logcat -d -b all -v time > /tmp/logcat-all.txt || true
-          adb logcat -d -b crash -v time > /tmp/logcat-crash.txt || true
-          echo "=== crash buffer"; cat /tmp/logcat-crash.txt
-          echo "=== app lines"; grep -iE 'toma|AndroidRuntime|FATAL|OOM|lowmemory|ImageDecoder|webp' /tmp/logcat-all.txt | tail -200 || true
-          mkdir -p out
-          cp /tmp/after-launch.png /tmp/logcat-all.txt /tmp/logcat-crash.txt /tmp/emu.log out/ 2>/dev/null || true
-          adb exec-out screencap -p > out/after-launch2.png || true
+          adb logcat -d -b crash -v time > out/crash.txt || true
+          adb shell dumpsys meminfo com.tomdev920.toma > out/meminfo-2.txt || true
+          echo "=== TOMA_MEM"; grep TOMA_MEM out/log-1.txt out/log-2.txt || true
+          echo "=== TOMA_FACTS"; grep TOMA_FACTS out/log-1.txt out/log-2.txt || true
+          echo "=== crash buffer"; cat out/crash.txt || true
+          ls -l out
 
       - uses: actions/upload-artifact@v4
         if: always()

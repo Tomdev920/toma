@@ -498,6 +498,7 @@ class MainActivity : Activity() {
         facts.add(v)
         while (facts.size > 12) facts.removeAt(0)
         saveFacts()
+        Log.i("TOMA_FACTS", facts.joinToString(" | "))
     }
 
     /** Cheap and local: a few Egyptian-Arabic patterns, no second request, no model call. */
@@ -570,6 +571,7 @@ class MainActivity : Activity() {
         chat.addBubble(text, mine, animate = snap == null)
         thread.add(Msg(text, mine))
         persist()
+        if (mine) remember(text)
     }
 
     // ---------------------------------------------------------------- replies
@@ -606,7 +608,11 @@ class MainActivity : Activity() {
             var ok = false
             var reply = ""
             try {
-                val body = JSONObject().put("prompt", text).put("system", PERSONA + memoryBlock()).toString()
+                val sys = PERSONA + memoryBlock()
+                Log.i("TOMA_MEM", "system chars=" + sys.length + " facts=" + facts.size +
+                    " turns=" + Math.min(12, Math.max(0, thread.size - 1)))
+                Log.i("TOMA_MEM", sys.takeLast(1200))
+                val body = JSONObject().put("prompt", text).put("system", sys).toString()
                 val conn = URL(API).openConnection() as HttpURLConnection
                 conn.requestMethod = "POST"
                 conn.connectTimeout = 20000
