@@ -80,6 +80,10 @@ object AlarmStore {
         return item
     }
 
+    fun remove(ctx: Context, id: Int) {
+        write(ctx, all(ctx).filterNot { it.id == id })
+    }
+
     fun disable(ctx: Context, id: Int) {
         val list = all(ctx)
         write(ctx, list.map { if (it.id == id) it.copy(enabled = false) else it })

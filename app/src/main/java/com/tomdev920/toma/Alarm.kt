@@ -43,6 +43,7 @@ class RoundFace(ctx: android.content.Context) : View(ctx) {
  */
 class AlarmScreen(private val act: MainActivity) : LinearLayout(act) {
 
+    private val listBox = LinearLayout(act)
     private val timeView = TextView(act)
     private val chipView = TextView(act)
     private val noteView = TextView(act)
@@ -55,6 +56,7 @@ class AlarmScreen(private val act: MainActivity) : LinearLayout(act) {
 
     init {
         orientation = VERTICAL
+        listBox.orientation = VERTICAL
         background = AppBgDrawable()
 
         val top = FrameLayout(act)
@@ -195,7 +197,86 @@ class AlarmScreen(private val act: MainActivity) : LinearLayout(act) {
         buttons.addView(set, LinearLayout.LayoutParams(dpi(150f), dpi(46f)).apply { leftMargin = dpi(10f) })
 
         addView(buttons, lp(-1, -2))
+
+        val listTitle = TextView(act).apply {
+            text = "المنبهات المتظبطة"
+            cssText(11f, 700, C.FAINT)
+            gravity = Gravity.END
+            textDirection = View.TEXT_DIRECTION_RTL
+        }
+        addView(listTitle, LinearLayout.LayoutParams(-1, -2).apply {
+            leftMargin = dpi(26f); rightMargin = dpi(26f); topMargin = dpi(18f)
+        })
+        addView(listBox, LinearLayout.LayoutParams(-1, -2).apply {
+            leftMargin = dpi(18f); rightMargin = dpi(18f); topMargin = dpi(6f)
+        })
+        addView(View(act), lp(-1, 0, 1f))
+        refreshList()
         showTime(hour, minute)
+    }
+
+    private fun dayName(dow: Int): String = when (dow) {
+        0 -> "كل يوم"
+        1 -> "الأحد"
+        2 -> "الاتنين"
+        3 -> "الثلاثاء"
+        4 -> "الأربع"
+        5 -> "الخميس"
+        6 -> "الجمعة"
+        7 -> "السبت"
+        else -> "مرة واحدة"
+    }
+
+    /** Every alarm that is set, oldest first, with a way to drop each one. */
+    fun refreshList() {
+        listBox.removeAllViews()
+        val items = AlarmStore.all(act).filter { it.enabled }.sortedBy { it.hour * 60 + it.minute }
+        android.util.Log.i("TOMA_ALARM", "list rows=" + items.size)
+        if (items.isEmpty()) {
+            val empty = TextView(act).apply {
+                text = "مفيش منبهات متظبطة"
+                cssText(11.5f, 400, C.FAINT)
+                gravity = Gravity.CENTER
+            }
+            listBox.addView(empty, LinearLayout.LayoutParams(-1, dpi(40f)))
+            return
+        }
+        for (item in items) {
+            val row = LinearLayout(act)
+            row.orientation = HORIZONTAL
+            row.gravity = Gravity.CENTER_VERTICAL
+            row.background = RRDrawable(C.SURFACE, radii4(dp(16f)), C.LINE, dp(1f))
+            row.setPadding(dpi(12f), dpi(10f), dpi(12f), dpi(10f))
+
+            val drop = TextView(act).apply {
+                text = "شيل"
+                cssText(10.5f, 600, 0xFF7A4A32.toInt())
+                gravity = Gravity.CENTER
+            }
+            drop.setOnClickListener {
+                AlarmScheduler.cancel(act, item)
+                AlarmStore.remove(act, item.id)
+                android.util.Log.i("TOMA_ALARM", "removed id=" + item.id)
+                refreshList()
+            }
+            row.addView(drop, LinearLayout.LayoutParams(dpi(46f), dpi(30f)))
+
+            val when_ = TextView(act).apply {
+                text = dayName(item.dow)
+                cssText(10.5f, 400, C.FAINT)
+                gravity = Gravity.END
+                textDirection = View.TEXT_DIRECTION_RTL
+            }
+            row.addView(when_, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dpi(10f) })
+
+            val time = TextView(act).apply {
+                text = String.format("%02d:%02d", item.hour, item.minute)
+                cssText(14f, 800, C.INK)
+            }
+            row.addView(time, LinearLayout.LayoutParams(-2, -2))
+
+            listBox.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dpi(6f) })
+        }
     }
 
     /** Used by the snapshot harness to exercise the intent chain without a finger. */
@@ -219,14 +300,21 @@ class AlarmScreen(private val act: MainActivity) : LinearLayout(act) {
     }
 
     private fun setAlarm() {
-        val r = Alarms.set(act, hour, minute, MSG)
-        android.util.Log.i("TOMA_ALARM", "screen route=" + r.route + " ok=" + r.ok)
-        noteView.text = when {
-            r.ok && r.route == "SET_ALARM+skip" -> "المنبه اتظبط على " + label() + " " + suffix()
-            r.ok && r.route == "SHOW_ALARMS" -> "فتحت منبه الموبايل، ظبّطه من هناك"
-            r.ok -> "افتح ساعة الموبايل وكمّل، الوقت " + label() + " " + suffix()
-            else -> "مفيش تطبيق منبه بيرد على الموبايل ده. ظبّطه من ساعة الموبايل وأنا هفكرك."
+        // our own alarm first: it is the one we can list and prove
+        AlarmNotifier.ensureChannel(act)
+        val item = AlarmStore.add(act, hour, minute, MSG, -1)
+        val r = AlarmScheduler.schedule(act, item)
+        android.util.Log.i("TOMA_ALARM", "screen add id=" + item.id + " at=" + r.at +
+            " exact=" + r.exact + " notify=" + r.notifyOk)
+        if (r.at > 0L) {
+            noteView.text = "المنبه اتظبط على " + label() + " " + suffix()
+        } else {
+            val sysR = Alarms.set(act, hour, minute, MSG)
+            android.util.Log.i("TOMA_ALARM", "screen fallback route=" + sysR.route + " ok=" + sysR.ok)
+            noteView.text = if (sysR.ok) "المنبه اتظبط على " + label() + " " + suffix() + " في ساعة الموبايل"
+            else "مفيش تطبيق منبه بيرد على الموبايل ده. ظبّطه من ساعة الموبايل وأنا هفكرك."
         }
+        refreshList()
     }
 }
 

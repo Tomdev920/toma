@@ -1238,6 +1238,18 @@ class MainActivity : Activity() {
                 Log.i("TOMA_ALARM", "harness repeat alarm dow=" + item.dow + " at=" + r.at +
                     " exact=" + r.exact + " notify=" + r.notifyOk)
             }
+            "alarm-two" -> {
+                // two alarms of different kinds, then the page that should list both
+                AlarmNotifier.ensureChannel(this)
+                val a = AlarmStore.add(this, 6, 0, "صحيني", 6)
+                AlarmScheduler.schedule(this, a)
+                val b = AlarmStore.add(this, 7, 30, "المنبه توما جمبك", -1)
+                AlarmScheduler.schedule(this, b)
+                openAlarm()
+                alarm?.refreshList()
+                Log.i("TOMA_ALARM", "harness two alarms ids=" + a.id + "," + b.id +
+                    " list=" + AlarmStore.all(this).count { it.enabled })
+            }
             "alarm-set" -> {
                 openAlarm()
                 main.postDelayed({ alarm?.fireForTest() }, 900)

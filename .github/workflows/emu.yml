@@ -156,6 +156,11 @@ jobs:
           adb logcat -d -s TOMA_ALARM -v time > out/alarm-repeat.txt || true
           # P2: the Worker's day field must survive the parse
           adb logcat -c || true
+          adb shell 'am start -n com.tomdev920.toma/.MainActivity --es snap alarm-two' || true
+          sleep 8
+          adb exec-out screencap -p > out/12-alarm-list.png || true
+          adb logcat -d -s TOMA_ALARM -v time > out/alarm-list.txt || true
+          adb logcat -c || true
           adb shell 'am start -n com.tomdev920.toma/.MainActivity --es ask "نبهني كل يوم 7 الصبح"' || true
           sleep 20
           adb logcat -d -s TOMA_ALARM -v time > out/alarm-marker.txt || true
