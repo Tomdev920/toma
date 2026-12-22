@@ -592,6 +592,75 @@ class ChatScreen(private val act: MainActivity) : LinearLayout(act) {
         addBubbleView(row, scroll)
     }
 
+    /** The bubble while a picture is being drawn: same box the picture will land in. */
+    fun addDrawingBubble(): View {
+        val box = LinearLayout(act)
+        box.orientation = VERTICAL
+        box.background = bubbleBackground(false)
+        box.setPadding(dpi(9f), dpi(9f), dpi(9f), dpi(9f))
+
+        val head = LinearLayout(act)
+        head.orientation = HORIZONTAL
+        head.gravity = Gravity.CENTER_VERTICAL
+        val lbl = TextView(act).apply {
+            text = "برسم..."
+            cssText(12.5f, 600, C.INK)
+        }
+        head.addView(lbl, LinearLayout.LayoutParams(-2, -2))
+        head.addView(TypingDotsView(act), LinearLayout.LayoutParams(dpi(23f), dpi(5f)).apply { leftMargin = dpi(8f) })
+        box.addView(head, LinearLayout.LayoutParams(-2, -2).apply {
+            leftMargin = dpi(4f); topMargin = dpi(2f); bottomMargin = dpi(6f)
+        })
+
+        val ph = View(act)
+        ph.background = RRDrawable(0xFFEFE7D6.toInt(), radii4(dp(14f)))
+        box.addView(ph, LinearLayout.LayoutParams(dpi(212f), dpi(212f)))
+
+        val row = bubbleRow(act, box, false)
+        row.layoutParams = LinearLayout.LayoutParams(-1, -2)
+        addBubbleView(row)
+        return row
+    }
+
+    /** The finished picture: TOMA's line first, then the square inside the same bubble. */
+    fun addPictureBubble(text: String, bmp: android.graphics.Bitmap) {
+        val box = LinearLayout(act)
+        box.orientation = VERTICAL
+        box.background = bubbleBackground(false)
+        box.setPadding(dpi(9f), dpi(9f), dpi(9f), dpi(9f))
+
+        if (text.isNotEmpty()) {
+            val t = TextView(act)
+            t.text = text
+            t.cssText(13.5f, 400, C.B_IN_TEXT, lineHeight = 1.8f)
+            t.textDirection = View.TEXT_DIRECTION_RTL
+            t.setPadding(dpi(4f), dpi(2f), dpi(4f), dpi(7f))
+            box.addView(t, LinearLayout.LayoutParams(-2, -2))
+        }
+
+        val iv = ImageView(act)
+        iv.scaleType = ImageView.ScaleType.CENTER_CROP
+        iv.setImageBitmap(bmp)
+        iv.clipToOutline = true
+        iv.outlineProvider = object : android.view.ViewOutlineProvider() {
+            override fun getOutline(v: View, o: android.graphics.Outline) {
+                o.setRoundRect(0, 0, v.width, v.height, dp(14f))
+            }
+        }
+        box.addView(iv, LinearLayout.LayoutParams(dpi(212f), dpi(212f)))
+
+        val row = bubbleRow(act, box, false)
+        row.layoutParams = LinearLayout.LayoutParams(-1, -2)
+        row.alpha = 0f
+        addBubbleView(row)
+        row.animate().alpha(1f).setDuration(180).start()
+    }
+
+    fun removeRow(v: View?) {
+        v ?: return
+        (v.parent as? ViewGroup)?.removeView(v)
+    }
+
     fun addTypingRow(): View {
         val b = LinearLayout(act)
         b.orientation = HORIZONTAL

@@ -2,6 +2,7 @@ package com.tomdev920.toma
 
 import android.app.Activity
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
@@ -48,6 +49,7 @@ class MainActivity : Activity() {
 
     private val facts = ArrayList<String>()
     private var alarm: AlarmScreen? = null
+    private var drawingRow: View? = null
 
     private var snap: String? = null
     private var ask: String? = null
@@ -648,6 +650,9 @@ class MainActivity : Activity() {
         chat.setPresenceTyping(true)
         chat.addTypingRow()
         bandState("work")
+        if (wantsPicture(text) && snap == null) {
+            drawingRow = chat.addDrawingBubble()
+        }
 
         if (snap != null) {
             main.postDelayed({
@@ -661,6 +666,7 @@ class MainActivity : Activity() {
         Thread {
             var ok = false
             var reply = ""
+            var picture: android.graphics.Bitmap? = null
             try {
                 val sys = PERSONA + memoryBlock()
                 Log.i("TOMA_MEM", "system chars=" + sys.length + " facts=" + facts.size +
@@ -696,8 +702,21 @@ class MainActivity : Activity() {
                     }
                     val j = JSONObject(sb.toString())
                     reply = j.optString("text", "").trim()
-                    ok = reply.isNotEmpty()
-                    Log.i(TAG, "gemini http=$code len=${reply.length}")
+                    val img = j.optJSONObject("image")
+                    val dataUrl = img?.optString("data") ?: ""
+                    if (dataUrl.isNotEmpty()) {
+                        try {
+                            val b64 = dataUrl.substringAfter("base64,", dataUrl)
+                            val bytes = android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
+                            picture = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                            Log.i("TOMA_IMG", "bytes=" + bytes.size + " decoded=" + (picture != null) +
+                                " mime=" + (img?.optString("mime") ?: ""))
+                        } catch (t: Throwable) {
+                            Log.w("TOMA_IMG", "decode failed: " + t.javaClass.simpleName)
+                        }
+                    }
+                    ok = reply.isNotEmpty() || picture != null
+                    Log.i(TAG, "gemini http=$code len=${reply.length} img=" + (picture != null))
                     Log.i("TOMA_REPLY", reply)
                 } else {
                     Log.w(TAG, "gemini http=$code")
@@ -708,12 +727,14 @@ class MainActivity : Activity() {
             }
             main.post {
                 if (isFinishing || isDestroyed) return@post
-                if (ok) finishReply(text, react, reply) else finishFail(text)
+                chat.removeRow(drawingRow)
+                drawingRow = null
+                if (ok) finishReply(text, react, reply, picture) else finishFail(text)
             }
         }.start()
     }
 
-    private fun finishReply(original: String, react: String?, reply: String) {
+    private fun finishReply(original: String, react: String?, reply: String, picture: android.graphics.Bitmap? = null) {
         chat.setPresenceTyping(false)
         chat.removeTypingRow()
         if (react != null && !inputFocused) bandState(react, 2400)
@@ -745,7 +766,10 @@ class MainActivity : Activity() {
             }
         }
         val hasLinks = wantsLinks(original, reply)
-        if (shown.isNotEmpty()) {
+        if (picture != null) {
+            chat.addPictureBubble(shown, picture)
+            thread.add(Msg(if (shown.isEmpty()) "[صورة]" else shown, false))
+        } else if (shown.isNotEmpty()) {
             chat.addBubble(shown, false, animate = snap == null)
             thread.add(Msg(shown, false))
         }
@@ -848,6 +872,7 @@ class MainActivity : Activity() {
             "home-work" -> homeState("work")
             "off" -> showOffline()
             "alarm" -> openAlarm()
+            "picture" -> openChat("ارسملي قطة صغيرة قاعدة على كرسي")
             "alarm-set" -> {
                 openAlarm()
                 main.postDelayed({ alarm?.fireForTest() }, 900)
