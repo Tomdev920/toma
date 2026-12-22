@@ -33,9 +33,10 @@ class RoundFace(ctx: android.content.Context) : View(ctx) {
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
         // the face sits in the upper middle of the still; take a square around it
-        val side = Math.min(b.width, b.height).toFloat() * 0.62f
-        val cx = b.width * 0.5f
-        val cy = b.height * 0.34f
+        // the still is cropped tight to the figure, so the face sits low and slightly left
+        val side = Math.min(b.width, b.height).toFloat() * 0.46f
+        val cx = b.width * 0.47f
+        val cy = b.height * 0.55f
         src.set((cx - side / 2f).toInt(), (cy - side / 2f).toInt(), (cx + side / 2f).toInt(), (cy + side / 2f).toInt())
         val d = Math.min(w, h)
         val left = (w - d) / 2f
