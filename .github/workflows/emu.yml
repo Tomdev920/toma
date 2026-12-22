@@ -21,19 +21,24 @@ jobs:
       - name: Create an Android 10 (API 29) AVD
         run: |
           echo "ANDROID_HOME=$ANDROID_HOME"; ls "$ANDROID_HOME" || true
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
           TOOLS=$(dirname "$(find "$ANDROID_HOME" -name sdkmanager -type f | head -1)")
           echo "cmdline-tools at $TOOLS"
           export PATH="$TOOLS:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
           yes | sdkmanager --licenses > /dev/null 2>&1 || true
           sdkmanager --install "platform-tools" "system-images;android-29;default;x86_64" > /dev/null
           echo no | avdmanager create avd --force -n t29 --package "system-images;android-29;default;x86_64" --device pixel_2
-          echo "--- avd created"; ls ~/.android/avd || true
+          echo "--- avd created"; ls -l "$ANDROID_AVD_HOME" || true
+          echo "--- any t29.ini on the box:"; find / -name 't29.ini' 2>/dev/null | head
 
       - name: Boot it, install the published APK, launch, collect the log
         timeout-minutes: 13
         run: |
           set -x
           export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          ls -l "$ANDROID_AVD_HOME" || true
           adb version
           id
           sudo chmod 666 /dev/kvm 2>/dev/null || true
