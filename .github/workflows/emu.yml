@@ -128,7 +128,7 @@ jobs:
           adb exec-out screencap -p > out/6b-think-band.png || true
           sleep 2
           adb exec-out screencap -p > out/6c-think-band-2s.png || true
-          adb logcat -d -s TOMA_THINK -v time > out/thinking.txt || true
+          adb logcat -d -s TOMA_THINK TOMA_CHAR -v time > out/thinking.txt || true
           adb shell 'am start -n com.tomdev920.toma/.MainActivity --es snap chat-work' || true
           sleep 5
           adb exec-out screencap -p > out/6d-laptop-band.png || true
