@@ -34,6 +34,7 @@ jobs:
         timeout-minutes: 30
         run: |
           set -x
+          set +e
           export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
           export ANDROID_AVD_HOME="$HOME/.android/avd"
           mkdir -p out/frames
@@ -98,7 +99,9 @@ jobs:
           e = eds[0]
           x1, y1, x2, y2 = box(e)
           print("EDIT", (x1 + x2) // 2, (y1 + y2) // 2, "bounds=%d,%d,%d,%d" % (x1, y1, x2, y2))
-          print("FIELD_TEXT", (e.get("text") or "").strip()[:80])
+          txt = (e.get("text") or "").strip()
+          print("FIELD_TEXT", txt[:80])
+          print("FIELD_EMPTY", "yes" if (txt == "" or txt.startswith("اكتب")) else "no")
           cands = []
           for n in nodes:
               if n.get("clickable") != "true":
@@ -146,8 +149,8 @@ jobs:
               dump_ui "out/ui-$tag-typed$k.xml"
               python3 /tmp/ui.py "out/ui-$tag-typed$k.xml" > "out/ui-$tag-typed$k.txt" 2>&1 || true
               cat "out/ui-$tag-typed$k.txt"
-              TX=$(awk '/^FIELD_TEXT/{print $2; exit}' "out/ui-$tag-typed$k.txt")
-              if [ -n "$TX" ]; then echo "TYPED at attempt $k: $TX"; typed=1; break; fi
+              EMP=$(awk '/^FIELD_EMPTY/{print $2; exit}' "out/ui-$tag-typed$k.txt")
+              if [ "$EMP" = "no" ]; then echo "TYPED at attempt $k"; typed=1; break; fi
               echo "typing attempt $k landed nothing"
             done
             adb exec-out screencap -p > "out/$tag-typed.png"
@@ -164,8 +167,8 @@ jobs:
               dump_ui "out/ui-$tag-after$t.xml"
               python3 /tmp/ui.py "out/ui-$tag-after$t.xml" > "out/ui-$tag-after$t.txt" 2>&1 || true
               cat "out/ui-$tag-after$t.txt"
-              TX2=$(awk '/^FIELD_TEXT/{print $2; exit}' "out/ui-$tag-after$t.txt")
-              if [ -z "$TX2" ]; then echo "SENT at try $t"; return 0; fi
+              EMP2=$(awk '/^FIELD_EMPTY/{print $2; exit}' "out/ui-$tag-after$t.txt")
+              if [ "$EMP2" = "yes" ]; then echo "SENT at try $t"; return 0; fi
             done
             echo "SEND NEVER LANDED"
             return 1
@@ -190,7 +193,7 @@ jobs:
           adb logcat -c || true
           adb shell screenrecord --size 720x1600 --bit-rate 6000000 --time-limit 55 /sdcard/draw.mp4 &
           SR=$!
-          submit "2KfYsdiz2YXZhNmKINit2KfYrNip" draw
+          submit "2KfYsdiz2YXZhNmKINit2KfYrNip" draw || true
           cap draw 120 0
           sleep 3
           dump_ui out/ui-afterdraw.xml
@@ -210,7 +213,7 @@ jobs:
           adb logcat -c || true
           adb shell screenrecord --size 720x1600 --bit-rate 6000000 --time-limit 25 /sdcard/angry.mp4 &
           SA=$!
-          submit "2KfZhtiqINi62KjZig==" angry
+          submit "2KfZhtiqINi62KjZig==" angry || true
           cap angry 70 0
           wait $SA || true
           adb pull /sdcard/angry.mp4 out/angry.mp4 || true
