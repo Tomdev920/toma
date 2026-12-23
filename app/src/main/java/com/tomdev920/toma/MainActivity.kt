@@ -521,7 +521,7 @@ class MainActivity : Activity() {
         cancelBandTimer()
         lastBandState = st
         chat.setBandShadow(st == "wave")
-        if (st == "sleepy" || st == "work" || st == "wave") {
+        if (st == "sleepy" || st == "work" || st == "wave" || st == "think") {
             chat.charView.setClip(st)
         } else {
             chat.charView.setStill(st)
@@ -874,15 +874,18 @@ class MainActivity : Activity() {
         val react = REACTS.firstOrNull { it.first.containsMatchIn(text) }?.second
         chat.setPresenceTyping(true)
         chat.addTypingRow()
-        bandState("work")
+        // the band has two clips: the laptop while TOMA is working on a drawing,
+        // the thinking clip while he is writing the reply or searching for something
+        val wantsPic = wantsPicture(text)
+        bandState(if (wantsPic) "work" else "think")
         // the searching bubble belongs to lookup turns only, and it is decided here,
         // from what this turn is asking for - not from a timer
-        val lookup = wantsSearch(text) && !wantsPicture(text)
+        val lookup = wantsSearch(text) && !wantsPic
         if (lookup) {
             searchRow = chat.addSearchingBubble()
         }
 
-        if (wantsPicture(text)) {
+        if (wantsPic) {
             drawingRow = chat.addDrawingBubble()
             drawStart = System.currentTimeMillis()
             drawAnim?.cancel()
@@ -1022,6 +1025,7 @@ class MainActivity : Activity() {
                 drawAnim = null
                 val done = Runnable {
                     if (isFinishing || isDestroyed) return@Runnable
+                    chat.stopDrawingClip()
                     chat.removeRow(drawingRow)
                     drawingRow = null
                     if (ok) finishReply(text, react, reply, picture, pictureBytes, sources) else finishFail(text)

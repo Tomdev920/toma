@@ -123,12 +123,15 @@ jobs:
           adb logcat -d -b crash -v time > out/crash.txt || true
           adb shell dumpsys meminfo com.tomdev920.toma > out/meminfo-2.txt || true
           adb logcat -c || true
-          adb shell 'am start -n com.tomdev920.toma/.MainActivity --es snap thinking' || true
+          adb shell 'am start -n com.tomdev920.toma/.MainActivity --es snap chat-think' || true
           sleep 5
-          adb exec-out screencap -p > out/6b-thinking.png || true
+          adb exec-out screencap -p > out/6b-think-band.png || true
           sleep 2
-          adb exec-out screencap -p > out/6c-thinking-2s-later.png || true
+          adb exec-out screencap -p > out/6c-think-band-2s.png || true
           adb logcat -d -s TOMA_THINK -v time > out/thinking.txt || true
+          adb shell 'am start -n com.tomdev920.toma/.MainActivity --es snap chat-work' || true
+          sleep 5
+          adb exec-out screencap -p > out/6d-laptop-band.png || true
           adb shell 'am start -n com.tomdev920.toma/.MainActivity --es snap studio' || true
           sleep 6
           adb exec-out screencap -p > out/7-drawing.png || true
