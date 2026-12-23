@@ -156,6 +156,7 @@ class CharView(context: Context) : View(context) {
 
         // Always show the lightweight still immediately so there is no blank frame or ANR.
         val still = decodeStill(targetKind)
+        Log.i(TAG, "load kind=" + targetKind + " clip=" + targetIsClip + " still=" + (still != null))
         if (still != null) {
             drawable = still
             drawableIsClip = false
@@ -180,6 +181,8 @@ class CharView(context: Context) : View(context) {
                 null
             }
 
+            Log.i(TAG, "clip decoded for " + clipPath + " = " + (decoded != null) +
+                " animated=" + (decoded is AnimatedImageDrawable))
             if (decoded == null) return@execute
 
             mainHandler.post {
@@ -207,6 +210,7 @@ class CharView(context: Context) : View(context) {
                 }
                 drawable = decoded
                 drawableIsClip = true
+                Log.i(TAG, "clip shown for " + clipPath + " size=" + decoded.intrinsicWidth + "x" + decoded.intrinsicHeight)
                 invalidate()
             }
         }
