@@ -129,6 +129,47 @@ jobs:
           cap() { pre=$1; n=$2; d=$3; i=0; while [ $i -lt "$n" ]; do f=$(printf "out/frames/%s-%03d.png" "$pre" "$i"); t0=$(date +%s%3N); adb exec-out screencap -p > "$f" 2>/dev/null || true; t1=$(date +%s%3N); echo "$pre $i $t0 $t1 $(stat -c%s "$f" 2>/dev/null)" >> out/frames/index.txt; i=$((i+1)); if [ "$d" != "0" ]; then sleep "$d"; fi; done; }
           resumed() { adb shell dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity" | head -1; }
           front_ok() { case "$(resumed)" in *tomdev920.toma*) return 0;; *) return 1;; esac; }
+          # type into the field and press the real send button, re-reading its bounds after the keyboard shifts the dock
+          submit() {
+            b64=$1; tag=$2
+            typed=0
+            for k in 1 2 3; do
+              dump_ui "out/ui-$tag-k$k.xml"
+              python3 /tmp/ui.py "out/ui-$tag-k$k.xml" > "out/ui-$tag-k$k.txt" 2>&1 || true
+              cat "out/ui-$tag-k$k.txt"
+              EX=$(awk '/^EDIT/{print $2; exit}' "out/ui-$tag-k$k.txt")
+              EY=$(awk '/^EDIT/{print $3; exit}' "out/ui-$tag-k$k.txt")
+              [ -n "$EX" ] && adb shell input tap "$EX" "$EY"
+              sleep 2
+              adb shell am broadcast -a ADB_INPUT_B64 --es msg "$b64" > /dev/null
+              sleep 2
+              dump_ui "out/ui-$tag-typed$k.xml"
+              python3 /tmp/ui.py "out/ui-$tag-typed$k.xml" > "out/ui-$tag-typed$k.txt" 2>&1 || true
+              cat "out/ui-$tag-typed$k.txt"
+              TX=$(awk '/^FIELD_TEXT/{print $2; exit}' "out/ui-$tag-typed$k.txt")
+              if [ -n "$TX" ]; then echo "TYPED at attempt $k: $TX"; typed=1; break; fi
+              echo "typing attempt $k landed nothing"
+            done
+            adb exec-out screencap -p > "out/$tag-typed.png"
+            [ "$typed" = "1" ] || { echo "NEVER TYPED"; return 1; }
+            for t in 1 2 3 4 5; do
+              dump_ui "out/ui-$tag-t$t.xml"
+              python3 /tmp/ui.py "out/ui-$tag-t$t.xml" > "out/ui-$tag-t$t.txt" 2>&1 || true
+              cat "out/ui-$tag-t$t.txt"
+              SX=$(awk '/^SEND /{print $2; exit}' "out/ui-$tag-t$t.txt")
+              SY=$(awk '/^SEND /{print $3; exit}' "out/ui-$tag-t$t.txt")
+              echo "try $t: tapping send at $SX,$SY"
+              [ -n "$SX" ] && adb shell input tap "$SX" "$SY"
+              sleep 2
+              dump_ui "out/ui-$tag-after$t.xml"
+              python3 /tmp/ui.py "out/ui-$tag-after$t.xml" > "out/ui-$tag-after$t.txt" 2>&1 || true
+              cat "out/ui-$tag-after$t.txt"
+              TX2=$(awk '/^FIELD_TEXT/{print $2; exit}' "out/ui-$tag-after$t.txt")
+              if [ -z "$TX2" ]; then echo "SENT at try $t"; return 0; fi
+            done
+            echo "SEND NEVER LANDED"
+            return 1
+          }
 
           # ---- launch and wait for OUR activity, then let the 4.8s intro finish on its own
           adb logcat -c || true
@@ -139,26 +180,6 @@ jobs:
           adb exec-out screencap -p > out/00-home.png
           adb shell pidof com.tomdev920.toma | tee out/pid.txt
           adb logcat -d -b crash -v time > out/crash.txt || true
-          tail -5 out/crash.txt
-
-          # ---- find the input dock
-          dump_ui out/ui-home.xml
-          python3 /tmp/ui.py out/ui-home.xml > /tmp/coords.txt 2>&1 || true
-          cat /tmp/coords.txt
-          if ! grep -q '^EDIT' /tmp/coords.txt; then
-            adb shell input tap 360 1380 || true
-            sleep 5
-            dump_ui out/ui-chat.xml
-            python3 /tmp/ui.py out/ui-chat.xml > /tmp/coords.txt 2>&1 || true
-            cat /tmp/coords.txt
-          fi
-          EX=$(awk '/^EDIT/{print $2; exit}' /tmp/coords.txt)
-          EY=$(awk '/^EDIT/{print $3; exit}' /tmp/coords.txt)
-          SX=$(awk '/^SEND /{print $2; exit}' /tmp/coords.txt)
-          SY=$(awk '/^SEND /{print $3; exit}' /tmp/coords.txt)
-          [ -z "$SX" ] && SX=656
-          [ -z "$SY" ] && SY=$EY
-          echo "coords EDIT=$EX,$EY SEND=$SX,$SY" | tee out/coords.txt
 
           # ---- 0. idle: the sleepy clip loops with nobody touching anything
           cap base 8 0.1
@@ -167,17 +188,9 @@ jobs:
           adb logcat -v time > out/logcat-live.txt &
           LOGPID=$!
           adb logcat -c || true
-          [ -n "$EX" ] && adb shell input tap "$EX" "$EY"
-          sleep 2
-          adb shell am broadcast -a ADB_INPUT_B64 --es msg "2KfYsdiz2YXZhNmKINit2KfYrNip" > /dev/null
-          sleep 2
-          adb exec-out screencap -p > out/01-typed.png
-          dump_ui out/ui-typed.xml
-          python3 /tmp/ui.py out/ui-typed.xml > out/ui-typed.txt 2>&1 || true
-          cat out/ui-typed.txt
           adb shell screenrecord --size 720x1600 --bit-rate 6000000 --time-limit 55 /sdcard/draw.mp4 &
           SR=$!
-          adb shell input tap "$SX" "$SY"
+          submit "2KfYsdiz2YXZhNmKINit2KfYrNip" draw
           cap draw 120 0
           sleep 3
           dump_ui out/ui-afterdraw.xml
@@ -189,29 +202,25 @@ jobs:
           adb pull /sdcard/draw.mp4 out/draw.mp4 || true
           sleep 10
           cap afterdraw 3 4
+          adb exec-out screencap -p > out/50-afterdraw.png
           adb logcat -d -s TOMA_DRAW TOMA_CHAR TOMA_IMG -v time > out/draw-log2.txt || true
           kill $LOGPID 2>/dev/null || true
 
           # ---- 2. an insult: the angry clip, the flash
           adb logcat -c || true
-          [ -n "$EX" ] && adb shell input tap "$EX" "$EY"
-          sleep 2
-          adb shell am broadcast -a ADB_INPUT_B64 --es msg "2KfZhtiqINi62KjZig==" > /dev/null
-          sleep 2
-          adb exec-out screencap -p > out/02-insult-typed.png
           adb shell screenrecord --size 720x1600 --bit-rate 6000000 --time-limit 25 /sdcard/angry.mp4 &
           SA=$!
-          adb shell input tap "$SX" "$SY"
+          submit "2KfZhtiqINi62KjZig==" angry
           cap angry 70 0
           wait $SA || true
           adb pull /sdcard/angry.mp4 out/angry.mp4 || true
           sleep 3
           cap angrytail 3 4
           adb logcat -d -s TOMA_ANGRY TOMA_CHAR TOMA_DRAW -v time > out/angry-log.txt || true
-          tail -20 out/angry-log.txt
+          cat out/angry-log.txt
           adb exec-out screencap -p > out/99-final.png
           adb shell dumpsys package com.tomdev920.toma | grep -E "versionName=|versionCode=" | head -4 | tee out/apk-version-after.txt
-          ls -l out | head -30
+          ls -l out | head -40
           wc -l out/frames/index.txt
 
       - uses: actions/upload-artifact@v4
