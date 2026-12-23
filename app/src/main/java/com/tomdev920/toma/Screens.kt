@@ -578,6 +578,9 @@ class ChatScreen(private val act: MainActivity) : LinearLayout(act) {
             bottomMargin = dpi(2f)
         })
         charView.bandInOnSwitch = true
+        // the page lets the figure overflow its slot (.band-slot has no overflow rule), so a
+        // frame that reaches above the slot's top edge is not sliced off here either
+        bandSlot.clipChildren = false
         bandSlot.addView(charView, FrameLayout.LayoutParams(-1, -1))
         band.addView(bandSlot, FrameLayout.LayoutParams(-1, dpi(252f - 76f), Gravity.BOTTOM).apply {
             bottomMargin = dpi(14f)

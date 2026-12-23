@@ -13,8 +13,8 @@ android {
         applicationId = "com.tomdev920.toma"
         minSdk = 28
         targetSdk = 34
-        versionCode = 81
-        versionName = "3.60"
+        versionCode = 82
+        versionName = "3.61"
     }
 
     signingConfigs {
@@ -143,4 +143,4 @@ android {
 
 // build stamp: 3.58 (79) FINAL
 
-// build stamp: 3.60 (81) — band-in rise on clip switches, parity with BUILD 20261223T1310
+// build stamp: 3.61 (82) — clip geometry logged, band slot no longer clips the figure

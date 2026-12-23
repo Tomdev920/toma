@@ -255,6 +255,7 @@ class CharView(context: Context) : View(context) {
                 }
                 drawable = decoded
                 drawableIsClip = true
+                logGeom = true
                 Log.i(TAG, "clip shown for " + clipPath + " size=" + decoded.intrinsicWidth + "x" + decoded.intrinsicHeight)
                 invalidate()
             }
