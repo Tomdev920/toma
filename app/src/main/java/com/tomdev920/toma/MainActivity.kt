@@ -1022,7 +1022,6 @@ class MainActivity : Activity() {
                 drawAnim = null
                 val done = Runnable {
                     if (isFinishing || isDestroyed) return@Runnable
-                    chat.stopDrawingClip()
                     chat.removeRow(drawingRow)
                     drawingRow = null
                     if (ok) finishReply(text, react, reply, picture, pictureBytes, sources) else finishFail(text)
@@ -1205,6 +1204,12 @@ class MainActivity : Activity() {
             "home-think" -> homeState("think")
             "home-laugh" -> homeState("laugh")
             "home-work" -> homeState("work")
+            // the thinking state above the chat, exactly as a live turn shows it
+            "thinking" -> {
+                openChat(null)
+                bandState("work", 0)
+                Log.i("TOMA_THINK", "thinking clip shown")
+            }
             "off" -> showOffline()
             "alarm" -> openAlarm()
             "picture" -> openChat("ارسملي قطة صغيرة قاعدة على كرسي")

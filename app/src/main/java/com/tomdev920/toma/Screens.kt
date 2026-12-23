@@ -630,7 +630,6 @@ class ChatScreen(private val act: MainActivity) : LinearLayout(act) {
 
     private var drawVeil: View? = null
     private var drawLabel: TextView? = null
-    private var drawPlayer: android.media.MediaPlayer? = null
 
     fun setDrawProgress(p: Float) {
         drawVeil?.alpha = (1f - p.coerceIn(0f, 1f)) * 0.82f
@@ -638,39 +637,6 @@ class ChatScreen(private val act: MainActivity) : LinearLayout(act) {
 
     fun setDrawLabel(t: String) {
         drawLabel?.text = t
-    }
-
-    private fun startPainting(surface: android.view.Surface) {
-        stopPainting()
-        try {
-            val p = android.media.MediaPlayer()
-            act.assets.openFd("painting.mp4").use { afd ->
-                p.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
-            }
-            p.isLooping = true
-            p.setVolume(0f, 0f)
-            p.setSurface(surface)
-            p.prepare()
-            p.start()
-            drawPlayer = p
-            android.util.Log.i("TOMA_DRAW", "painting clip playing, looping=" + p.isLooping)
-        } catch (t: Throwable) {
-            android.util.Log.w("TOMA_DRAW", "clip failed: " + t.javaClass.simpleName + " " + t.message)
-        }
-    }
-
-    private fun stopPainting() {
-        val p = drawPlayer ?: return
-        drawPlayer = null
-        try {
-            if (p.isPlaying) p.stop()
-        } catch (t: Throwable) {
-        }
-        try {
-            p.release()
-        } catch (t: Throwable) {
-        }
-        android.util.Log.i("TOMA_DRAW", "painting clip released")
     }
 
     /**
@@ -698,21 +664,23 @@ class ChatScreen(private val act: MainActivity) : LinearLayout(act) {
         })
 
         val square = FrameLayout(act)
-        // TOMA at the easel, painting: a 107-frame loop, baked on the bubble's own white so
-        // it reads as part of the bubble. Same 212dp box the finished picture will occupy.
-        val art = android.view.TextureView(act)
-        art.surfaceTextureListener = object : android.view.TextureView.SurfaceTextureListener {
-            override fun onSurfaceTextureAvailable(st: android.graphics.SurfaceTexture, w: Int, h: Int) {
-                startPainting(android.view.Surface(st))
-            }
-            override fun onSurfaceTextureSizeChanged(st: android.graphics.SurfaceTexture, w: Int, h: Int) {}
-            override fun onSurfaceTextureDestroyed(st: android.graphics.SurfaceTexture): Boolean {
-                stopPainting()
-                return true
-            }
-            override fun onSurfaceTextureUpdated(st: android.graphics.SurfaceTexture) {}
+        val art = ImageView(act)
+        art.scaleType = ImageView.ScaleType.FIT_CENTER
+        // the easel still is ~1MB: decode it once for the whole process, not per bubble
+        Bitmaps.easel(act)?.let { bmp ->
+            art.setImageDrawable(android.graphics.drawable.BitmapDrawable(resources, bmp))
         }
         square.addView(art, FrameLayout.LayoutParams(-1, -1))
+
+        // the veil sits on the easel's canvas only, so Toma stays crisp while it fills in
+        val veil = View(act)
+        veil.background = RRDrawable(0xFFF7F1E2.toInt(), radii4(dp(3f)))
+        veil.alpha = 0.82f
+        drawVeil = veil
+        square.addView(veil, FrameLayout.LayoutParams(dpi(44f), dpi(58f), Gravity.TOP or Gravity.START).apply {
+            leftMargin = dpi(128f)
+            topMargin = dpi(122f)
+        })
 
         box.addView(square, LinearLayout.LayoutParams(dpi(212f), dpi(212f)))
 
@@ -820,9 +788,6 @@ class ChatScreen(private val act: MainActivity) : LinearLayout(act) {
         v ?: return
         (v.parent as? ViewGroup)?.removeView(v)
     }
-
-    /** the drawing bubble is gone: stop decoding frames for a view nobody sees */
-    fun stopDrawingClip() = stopPainting()
 
     /** Shown only when a reply is slow: the searching state, in the same bubble shape. */
     fun addSearchingBubble(): View {
