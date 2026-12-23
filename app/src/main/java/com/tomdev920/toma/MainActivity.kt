@@ -1669,7 +1669,11 @@ class MainActivity : Activity() {
             } catch (_: Throwable) {}
         }
         recThread = null
-        if (was) Log.i("TOMA_MIC", "cancelled, nothing uploaded")
+        if (was) {
+            // the mic line must not stay on screen saying «بسمعك» after a cancel
+            micMsg(null)
+            Log.i("TOMA_MIC", "cancelled, nothing uploaded")
+        }
     }
 
     private fun startRecording() {
