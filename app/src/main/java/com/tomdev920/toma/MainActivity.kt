@@ -1260,38 +1260,41 @@ class MainActivity : Activity() {
     private fun activeDock(): Dock = if (chat.visibility == View.VISIBLE) chat.dockObj else home.dockObj
 
     private fun initTts() {
-        tts = TextToSpeech(this) { st ->
-            val t = tts ?: return@TextToSpeech
-            if (st != TextToSpeech.SUCCESS) {
-                Log.i("TOMA_SAY", "tts init failed status=" + st)
-                ttsReady = false
-                return@TextToSpeech
-            }
-            // ar-EG first, then any Arabic, then whatever the phone has — same order as the page
-            var r = t.setLanguage(java.util.Locale("ar", "EG"))
-            if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) {
-                r = t.setLanguage(java.util.Locale("ar"))
-            }
-            ttsReady = !(r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED)
-            t.setSpeechRate(1f)
-            t.setPitch(1f)
-            t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                override fun onStart(utteranceId: String?) {}
-                override fun onDone(utteranceId: String?) {
-                    main.post { if (!isFinishing && !isDestroyed) stopSpeaking() }
+        tts = TextToSpeech(this, object : TextToSpeech.OnInitListener {
+            override fun onInit(status: Int) {
+                val t = tts ?: return
+                if (status != TextToSpeech.SUCCESS) {
+                    Log.i("TOMA_SAY", "tts init failed status=" + status)
+                    ttsReady = false
+                    return
                 }
+                // ar-EG first, then any Arabic, then whatever the phone has — the page's order
+                var r = t.setLanguage(java.util.Locale("ar", "EG"))
+                if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) {
+                    r = t.setLanguage(java.util.Locale("ar"))
+                }
+                ttsReady = !(r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED)
+                t.setSpeechRate(1f)
+                t.setPitch(1f)
+                t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) {}
 
-                @Deprecated("deprecated in API 21")
-                override fun onError(utteranceId: String?) {
-                    main.post { if (!isFinishing && !isDestroyed) stopSpeaking() }
-                }
+                    override fun onDone(utteranceId: String?) {
+                        main.post { if (!isFinishing && !isDestroyed) stopSpeaking() }
+                    }
 
-                override fun onError(utteranceId: String?, errorCode: Int) {
-                    main.post { if (!isFinishing && !isDestroyed) stopSpeaking() }
-                }
-            })
-            Log.i("TOMA_SAY", "tts ready=" + ttsReady + " lang=" + r)
-        }
+                    @Deprecated("deprecated in API 21")
+                    override fun onError(utteranceId: String?) {
+                        main.post { if (!isFinishing && !isDestroyed) stopSpeaking() }
+                    }
+
+                    override fun onError(utteranceId: String?, errorCode: Int) {
+                        main.post { if (!isFinishing && !isDestroyed) stopSpeaking() }
+                    }
+                })
+                Log.i("TOMA_SAY", "tts ready=" + ttsReady + " lang=" + r)
+            }
+        })
     }
 
     /** One voice at a time: a new pill silences the one before it. */

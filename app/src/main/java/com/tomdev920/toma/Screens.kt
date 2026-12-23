@@ -401,9 +401,6 @@ class HomeScreen(private val act: MainActivity) : LinearLayout(act) {
     lateinit var copyView: LinearLayout
         private set
     lateinit var chipsView: LinearLayout
-    lateinit var dockObj: Dock
-        private set
-        private set
     lateinit var dockView: LinearLayout
         private set
 
@@ -675,11 +672,6 @@ class ChatScreen(private val act: MainActivity) : LinearLayout(act) {
     }
 
     /** The band runs edge to edge behind the real status bar; its content starts below it. */
-    /** syncCont(): «كمل شات» appears only when the phone still has an old thread. */
-    fun setContinue(on: Boolean) {
-        contChip?.visibility = if (on) View.VISIBLE else View.GONE
-    }
-
     fun applyTopInset(px: Int) {
         if (px == topInset) return
         topInset = px
