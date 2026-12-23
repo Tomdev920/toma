@@ -1022,6 +1022,7 @@ class MainActivity : Activity() {
                 drawAnim = null
                 val done = Runnable {
                     if (isFinishing || isDestroyed) return@Runnable
+                    chat.stopDrawingClip()
                     chat.removeRow(drawingRow)
                     drawingRow = null
                     if (ok) finishReply(text, react, reply, picture, pictureBytes, sources) else finishFail(text)
