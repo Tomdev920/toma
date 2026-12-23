@@ -878,6 +878,11 @@ class MainActivity : Activity() {
         // the thinking clip while he is writing the reply or searching for something
         val wantsPic = wantsPicture(text)
         bandState(if (wantsPic) "work" else "think")
+        // a message that insults TOMA shows the angry clip for a moment, then the turn runs on
+        if (Insult.isInsult(text)) {
+            Log.i("TOMA_ANGRY", "insult detected in: " + text.take(40))
+            bandState("angry", 2800)
+        }
         // the searching bubble belongs to lookup turns only, and it is decided here,
         // from what this turn is asking for - not from a timer
         val lookup = wantsSearch(text) && !wantsPic
@@ -1306,6 +1311,19 @@ class MainActivity : Activity() {
                     "chat-wave" -> bandState("wave")
                     "chat-think" -> bandState("think")
                     "chat-angry" -> bandState("angry")
+            "insult-test" -> {
+                val cases = listOf(
+                    "انت غبي" to true, "يا حمار" to true, "انتي فاشلة" to true,
+                    "أنت أهبل" to true, "يا كلب" to true, "غبي" to true,
+                    "الرد ده غلط" to false, "مش صح يا توم" to false, "انت بطيء شوية" to false,
+                    "مش فاهم حاجة" to false, "التطبيق وحش" to false, "انت مش غبي" to false
+                )
+                for ((phrase, want) in cases) {
+                    val got = Insult.isInsult(phrase)
+                    Log.i("TOMA_ANGRY", "insult-test " + (if (got == want) "pass" else "FAIL") +
+                        " want=" + want + " got=" + got + " :: " + phrase)
+                }
+            }
                     "chat-typing" -> {
                         chat.setPresenceTyping(true)
                         chat.addTypingRow()
