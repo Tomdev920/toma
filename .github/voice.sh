@@ -4,7 +4,6 @@
 set -x
 
 export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
-export ANDROID_AVD_HOME="$HOME/.android/avd"
 mkdir -p out
 
 sudo apt-get update -qq
@@ -17,8 +16,7 @@ yes | sdkmanager --licenses > /dev/null 2>&1 || true
 sdkmanager --install "platform-tools" "system-images;android-29;default;x86_64" | tail -5
 echo no | avdmanager create avd --force -n t29 --package "system-images;android-29;default;x86_64" --device pixel_2 2>&1 | tail -5
 avdmanager list avd 2>&1 | tail -8
-ls -l "$ANDROID_AVD_HOME" || true
-if [ ! -f "$ANDROID_AVD_HOME/t29.ini" ]; then echo "NO AVD t29.ini"; exit 1; fi
+if ! avdmanager list avd 2>/dev/null | grep -q "Name: t29"; then echo "NO AVD t29"; exit 1; fi
 
 if [ ! -e /dev/kvm ]; then echo "NO KVM ON THIS RUNNER"; exit 1; fi
 sudo chmod 666 /dev/kvm
