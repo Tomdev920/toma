@@ -13,6 +13,7 @@ import android.text.Editable
 import android.text.TextWatcher
 import android.graphics.BitmapFactory
 import android.content.Context
+import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -82,7 +83,11 @@ class MainActivity : Activity() {
     // ---- «اسمع»: the phone's own Arabic voice, one reply at a time
     private var tts: TextToSpeech? = null
     private var ttsReady = false
+    private var ttsInitDone = false
     private var sayPill: TextView? = null
+    /** «اسمع» was tapped before the engine finished starting: play it the moment it is ready */
+    private var pendingSay: Pair<String, TextView>? = null
+    private var focusListener: AudioManager.OnAudioFocusChangeListener? = null
 
     // ---- the mic: SpeechRecognizer in Egyptian Arabic, straight into the field
     private var speech: SpeechRecognizer? = null
@@ -121,9 +126,10 @@ class MainActivity : Activity() {
 
         private const val REQ_MIC_PERM = 41
         private const val REQ_IMAGE = 42
+        private const val REQ_NOTIF = 43
 
         private const val LINKS_MARK = "[[links]]"
-        private const val KEEP_PICS = 3
+        private const val KEEP_PICS = 12
         private val ALARM_MARK = Regex("^\\[\\[alarm:\\s*(\\d{1,2}):(\\d{2})\\s*\\|([^\\]|]*)(?:\\|([^\\]]*))?\\]\\]$")
 
         /** -1 once, 0 every day, 1..7 Calendar weekday. Empty or unknown means once. */
@@ -380,6 +386,8 @@ class MainActivity : Activity() {
     override fun onPause() {
         super.onPause()
         if (showingCrashScreen) return
+        // the mic must not stay open behind the app
+        stopListening()
         idleRunnable?.let { main.removeCallbacks(it) }
         cancelBandTimer()
         if (::home.isInitialized) home.charView.pause()
@@ -395,6 +403,12 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         main.removeCallbacksAndMessages(null)
+        stopListening()
+        stopSpeaking()
+        try {
+            tts?.shutdown()
+        } catch (_: Throwable) {}
+        tts = null
         introOverlay?.cancelQuietly()
         introOverlay = null
         unregisterNetwork()
@@ -429,21 +443,37 @@ class MainActivity : Activity() {
     }
 
     private fun showCrashScreen(trace: String) {
-        val scroll = android.widget.ScrollView(this)
-        val tv = android.widget.TextView(this)
-        tv.text = "TOMA crashed last time (long-press to retry):\n\n" + trace
-        tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, dp(10f))
-        tv.setTextColor(0xFF101010.toInt())
-        tv.setPadding(dpi(12f), dpi(28f), dpi(12f), dpi(12f))
-        tv.setTextIsSelectable(true)
-        scroll.addView(tv)
-        scroll.setBackgroundColor(0xFFF7F3E8.toInt())
-        scroll.setOnLongClickListener {
+        // A real button, not a hidden long-press: one crash used to lock the app behind a
+        // wall of English stack trace that nobody could get past.
+        val box = LinearLayout(this)
+        box.orientation = LinearLayout.VERTICAL
+        box.setBackgroundColor(0xFFF7F3E8.toInt())
+        val retry = TextView(this)
+        retry.text = "افتح التطبيق"
+        retry.gravity = Gravity.CENTER
+        retry.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, dp(14f))
+        retry.setTextColor(0xFFFFFFFF.toInt())
+        retry.background = RRDrawable(C.OLIVE, radii4(dp(23f)))
+        retry.isClickable = true
+        retry.setOnClickListener {
             Crash.clear(this)
             recreate()
-            true
         }
-        setContentView(scroll)
+        box.addView(retry, LinearLayout.LayoutParams(-1, dpi(46f)).apply {
+            leftMargin = dpi(16f)
+            rightMargin = dpi(16f)
+            topMargin = dpi(24f)
+        })
+        val scroll = android.widget.ScrollView(this)
+        val tv = android.widget.TextView(this)
+        tv.text = "آخر مرة التطبيق قفل من نفسه. دي التفاصيل:\n\n" + trace
+        tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, dp(10f))
+        tv.setTextColor(0xFF101010.toInt())
+        tv.setPadding(dpi(12f), dpi(12f), dpi(12f), dpi(12f))
+        tv.setTextIsSelectable(true)
+        scroll.addView(tv)
+        box.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        setContentView(box)
     }
 
     fun homeScreen(): HomeScreen = home
@@ -460,6 +490,9 @@ class MainActivity : Activity() {
         chat.visibility = View.GONE
         off.visibility = View.GONE
         a.visibility = View.VISIBLE
+        // the list is rebuilt every time the page opens: an alarm added from the chat used to
+        // stay invisible until the app was restarted
+        a.refreshList()
         hideKeyboard()
     }
 
@@ -557,6 +590,8 @@ class MainActivity : Activity() {
     fun submitFrom(input: EditText) {
         val v = input.text.toString().trim()
         if (v.isEmpty()) return
+        // sending ends the dictation, or the mic writes the old words back into the field
+        stopListening()
         input.setText("")
         cancelBandTimer()
         if (home.visibility == View.VISIBLE) openChat(v) else sendMessage(v)
@@ -646,7 +681,11 @@ class MainActivity : Activity() {
     // ---------------------------------------------------------------- screens
 
     private fun updateChatPill() {
-        chatPill?.visibility = if (chat.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+        // nothing to continue: no capsule. It used to float over the offline screen too,
+        // offering a chat that does not exist yet.
+        val nothingToContinue = thread.isEmpty()
+        chatPill?.visibility =
+            if (chat.visibility == View.VISIBLE || nothingToContinue) View.GONE else View.VISIBLE
         // home has no room for the label: there it is just the face and the badge,
         // sitting beside the suggestion chips
         val onHome = home.visibility == View.VISIBLE
@@ -680,6 +719,7 @@ class MainActivity : Activity() {
     fun openChat(firstText: String?) {
         enteredChat = true
         unread = 0
+        stopListening()
         idleRunnable?.let { main.removeCallbacks(it) }
         home.visibility = View.GONE
         off.visibility = View.GONE
@@ -698,6 +738,7 @@ class MainActivity : Activity() {
     }
 
     fun goHome() {
+        stopListening()
         idleRunnable?.let { main.removeCallbacks(it) }
         cancelBandTimer()
         hideKeyboard()
@@ -780,7 +821,7 @@ class MainActivity : Activity() {
         facts.add(v)
         while (facts.size > 12) facts.removeAt(0)
         saveFacts()
-        Log.i("TOMA_FACTS", facts.joinToString(" | "))
+        Log.i("TOMA_FACTS", "facts=" + facts.size)
     }
 
     /** Cheap and local: a few Egyptian-Arabic patterns, no second request, no model call. */
@@ -860,6 +901,23 @@ class MainActivity : Activity() {
         persist()
     }
 
+    /** Long-press «حذف» on a picture bubble: drop the turn from the thread and its file. */
+    fun deletePicture(text: String) {
+        for (i in thread.indices.reversed()) {
+            if (!thread[i].m && thread[i].t == text) {
+                thread[i].p?.let { name ->
+                    try {
+                        java.io.File(picsDir(), name).delete()
+                    } catch (_: Throwable) {
+                    }
+                }
+                thread.removeAt(i)
+                break
+            }
+        }
+        persist()
+    }
+
     private fun persist() {
         renderedTurns = thread.size
         try {
@@ -905,7 +963,8 @@ class MainActivity : Activity() {
                     Log.w(TAG, "restore picture failed: " + t.javaClass.simpleName)
                 }
             }
-            if (!drawn) chat.addBubble(m.t, m.m, animate = false, scroll = false)
+            // say = true: a reply that came back from storage keeps its «اسمع» pill
+            if (!drawn) chat.addBubble(m.t, m.m, animate = false, scroll = false, say = true)
         }
         chat.scrollDown()
     }
@@ -1002,7 +1061,6 @@ class MainActivity : Activity() {
                 val sys = PERSONA + memoryBlock()
                 Log.i("TOMA_MEM", "system chars=" + sys.length + " facts=" + facts.size +
                     " turns=" + Math.min(12, Math.max(0, thread.size - 1)))
-                Log.i("TOMA_MEM", sys.takeLast(1200))
                 val now = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", java.util.Locale.US)
                     .format(java.util.Date())
                 Log.i("TOMA_MEM", "now=" + now)
@@ -1016,8 +1074,8 @@ class MainActivity : Activity() {
                 tries++
                 val conn = URL(API).openConnection() as HttpURLConnection
                 conn.requestMethod = "POST"
-                conn.connectTimeout = 90000
-                conn.readTimeout = 90000
+                conn.connectTimeout = 30000
+                conn.readTimeout = 45000
                 conn.doOutput = true
                 conn.setRequestProperty("Content-Type", "application/json")
                 conn.setRequestProperty("User-Agent", UA)
@@ -1065,7 +1123,7 @@ class MainActivity : Activity() {
                     }
                     ok = reply.isNotEmpty() || picture != null
                     Log.i(TAG, "gemini http=$code len=${reply.length} img=" + (picture != null))
-                    Log.i("TOMA_REPLY", reply)
+                    Log.i("TOMA_REPLY", "reply chars=" + reply.length)
                 } else if (code == 401) {
                     Log.w(TAG, "gemini http=401 unauthorized")
                     reply = "مش قادر أوصل لتوما دلوقتي، جرّب تاني بعد شوية."
@@ -1079,6 +1137,11 @@ class MainActivity : Activity() {
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "gemini failed: ${e.javaClass.simpleName} ${e.message}")
+            } catch (t: Throwable) {
+                // an Error in here used to leave busy true for the life of the process
+                Log.w(TAG, "gemini died: " + t.javaClass.simpleName)
+                main.post { if (!isFinishing && !isDestroyed && busy) finishFail(text) }
+                return@Thread
             }
             if (wantsPicture(text) && picture == null) {
                 Log.i("TOMA_PIC", "picture turn ended with no image, image_error=" + imageError)
@@ -1149,8 +1212,9 @@ class MainActivity : Activity() {
                 if (r.at > 0L) {
                     // ours is in force: never ring twice
                     Log.i("TOMA_ALARM_ROUTE", "inapp")
+                    if (!r.notifyOk) ensureNotifPermission()
                     alarmLine = when {
-                        !r.notifyOk -> "الإشعارات مقفولة في الإعدادات، المنبه مش هيظهر غير لما تفتحها."
+                        !r.notifyOk -> "المنبه اتظبط، بس لازم تسمح بالإشعارات عشان يرن."
                         !r.exact -> String.format("المنبه اتظبط %s%02d:%02d، وممكن يتأخر شوية.", when_, h, mi)
                         else -> String.format("المنبه اتظبط %s%02d:%02d", when_, h, mi)
                     }
@@ -1221,13 +1285,16 @@ class MainActivity : Activity() {
         chat.removeTypingRow()
         busy = false
         main.postDelayed({ drainQueue() }, 350)
+        // the retry row goes in either way: coming back from the offline screen used to leave
+        // the message sitting there with no way to ask again
+        chat.addFailRow(original)
         if (!isOnline()) {
             showOffline()
+            armIdle()
             return
         }
         // the page shows the angry clip when a reply does not arrive
         bandState("angry", 2800)
-        chat.addFailRow(original)
         armIdle()
     }
 
@@ -1262,6 +1329,7 @@ class MainActivity : Activity() {
     private fun initTts() {
         tts = TextToSpeech(this, object : TextToSpeech.OnInitListener {
             override fun onInit(status: Int) {
+                ttsInitDone = true
                 val t = tts ?: return
                 if (status != TextToSpeech.SUCCESS) {
                     Log.i("TOMA_SAY", "tts init failed status=" + status)
@@ -1293,6 +1361,9 @@ class MainActivity : Activity() {
                     }
                 })
                 Log.i("TOMA_SAY", "tts ready=" + ttsReady + " lang=" + r)
+                val held = pendingSay
+                pendingSay = null
+                if (ttsReady && held != null) speakNow(held.first, held.second)
             }
         })
     }
@@ -1306,6 +1377,13 @@ class MainActivity : Activity() {
         }
         stopSpeaking()
         if (t == null || !ttsReady) {
+            if (t != null && !ttsInitDone) {
+                // the engine is still starting: keep the tap and speak the moment it is ready
+                pendingSay = text to pill
+                pill.text = "ثانية…"
+                Log.i("TOMA_SAY", "tts still starting, holding the request")
+                return
+            }
             Log.i("TOMA_SAY", "no arabic voice on this phone")
             pill.text = "الصوت مش شغال"
             main.postDelayed({
@@ -1313,6 +1391,12 @@ class MainActivity : Activity() {
             }, 3000L)
             return
         }
+        speakNow(text, pill)
+    }
+
+    private fun speakNow(text: String, pill: TextView) {
+        val t = tts ?: return
+        if (!requestAudioFocus()) Log.i("TOMA_SAY", "no audio focus, speaking anyway")
         sayPill = pill
         pill.text = "وقف"
         pill.setTextColor(0xFFF6F3EA.toInt())
@@ -1320,10 +1404,43 @@ class MainActivity : Activity() {
         t.speak(text, TextToSpeech.QUEUE_FLUSH, null, "tom")
     }
 
+    /** TOMA asks for the audio focus like any other player, so he ducks instead of talking over. */
+    @Suppress("DEPRECATION")
+    private fun requestAudioFocus(): Boolean {
+        return try {
+            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            if (focusListener == null) {
+                focusListener = AudioManager.OnAudioFocusChangeListener { change ->
+                    if (change == AudioManager.AUDIOFOCUS_LOSS ||
+                        change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
+                    ) {
+                        main.post { if (!isFinishing && !isDestroyed) stopSpeaking() }
+                    }
+                }
+            }
+            val r = am.requestAudioFocus(
+                focusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
+            )
+            r == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        } catch (t: Throwable) {
+            false
+        }
+    }
+
+    private fun abandonAudioFocus() {
+        try {
+            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            focusListener?.let { am.abandonAudioFocus(it) }
+        } catch (_: Throwable) {
+        }
+    }
+
     fun stopSpeaking() {
+        pendingSay = null
         try {
             tts?.stop()
         } catch (_: Throwable) {}
+        abandonAudioFocus()
         sayPill?.let { p ->
             p.text = "اسمع"
             p.setTextColor(C.SAY_TEXT)
@@ -1351,14 +1468,24 @@ class MainActivity : Activity() {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC_PERM)
             return
         }
+        // TOMA must not be talking while the mic is open, or he records himself
+        stopSpeaking()
         startListening()
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_NOTIF) {
+            val ok = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+            Log.i("TOMA_ALARM", "POST_NOTIFICATIONS granted=" + ok)
+            return
+        }
         if (requestCode != REQ_MIC_PERM) return
         val ok = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
-        if (ok) startListening() else micMsg("المايك مرفوض — اسمح للميك من إعدادات التطبيق")
+        if (ok) {
+            stopSpeaking()
+            startListening()
+        } else micMsg("المايك مرفوض — اسمح للميك من إعدادات التطبيق")
     }
 
     private fun stopListening() {
@@ -1499,7 +1626,7 @@ class MainActivity : Activity() {
         }
         if (uri == null) return
         try {
-            val bmp = contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+            val bmp = decodeSampled(uri)
             if (bmp == null) {
                 micMsg("مش قادر أقرا الصورة دي")
                 return
@@ -1509,6 +1636,33 @@ class MainActivity : Activity() {
             Log.w(TAG, "image read failed", t)
             micMsg("مش قادر أقرا الصورة دي")
         }
+    }
+
+    /** Read the picture at a size we can hold: a 12MP photo is 48MB decoded whole. */
+    private fun decodeSampled(uri: Uri): android.graphics.Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        try {
+            contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        } catch (t: Throwable) {
+            Log.w(TAG, "image bounds failed: " + t.javaClass.simpleName)
+            return null
+        }
+        var sample = 1
+        while (bounds.outWidth > 0 && bounds.outHeight > 0 &&
+            Math.max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 900
+        ) {
+            sample *= 2
+        }
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        val bmp = try {
+            contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+        } catch (t: Throwable) {
+            Log.w(TAG, "image decode failed: " + t.javaClass.simpleName)
+            null
+        }
+        Log.i("TOMA_IMG", "decode sample=" + sample + " src=" + bounds.outWidth + "x" + bounds.outHeight +
+            " got=" + (bmp?.width ?: 0) + "x" + (bmp?.height ?: 0))
+        return bmp
     }
 
     /** The page's pickImage(): shrink to 900px, JPEG, and send it with the next message. */
@@ -1545,6 +1699,20 @@ class MainActivity : Activity() {
     fun continueChat() {
         if (thread.isEmpty()) return
         openChat(null)
+    }
+
+    /** Ask for POST_NOTIFICATIONS on Android 13+, so TOMA's own alarm can actually ring. */
+    fun ensureNotifPermission() {
+        if (Build.VERSION.SDK_INT < 33) return
+        try {
+            if (checkSelfPermission("android.permission.POST_NOTIFICATIONS") ==
+                PackageManager.PERMISSION_GRANTED
+            ) return
+            requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), REQ_NOTIF)
+            Log.i("TOMA_ALARM", "asked for POST_NOTIFICATIONS")
+        } catch (t: Throwable) {
+            Log.w("TOMA_ALARM", "cannot ask for notifications: " + t.javaClass.simpleName)
+        }
     }
 
     /** The page's /status check: the attach button only exists when the server can read images. */

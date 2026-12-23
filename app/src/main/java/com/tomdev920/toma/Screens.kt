@@ -922,7 +922,7 @@ class ChatScreen(private val act: MainActivity) : LinearLayout(act) {
 
         box.setOnLongClickListener {
             android.app.AlertDialog.Builder(act)
-                .setItems(arrayOf("نسخ", "حفظ الصورة")) { _, which ->
+                .setItems(arrayOf("نسخ", "حفظ الصورة", "حذف")) { _, which ->
                     if (which == 0) {
                         try {
                             val cm = act.getSystemService(Context.CLIPBOARD_SERVICE)
@@ -933,13 +933,19 @@ class ChatScreen(private val act: MainActivity) : LinearLayout(act) {
                         } catch (t: Throwable) {
                             // clipboard refused
                         }
-                    } else {
+                    } else if (which == 1) {
                         val okSave = savePicture(bytes)
                         android.widget.Toast.makeText(
                             act,
                             if (okSave) "الصورة اتحفظت في الاستوديو" else "مقدرتش أحفظ الصورة",
                             android.widget.Toast.LENGTH_SHORT
                         ).show()
+                    } else {
+                        // a picture turn can be removed like any other turn, file and all
+                        (box.parent as? ViewGroup)?.let { row ->
+                            (row.parent as? ViewGroup)?.removeView(row)
+                        }
+                        act.deletePicture(text)
                     }
                 }
                 .show()

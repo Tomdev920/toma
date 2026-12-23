@@ -13,8 +13,8 @@ android {
         applicationId = "com.tomdev920.toma"
         minSdk = 28
         targetSdk = 34
-        versionCode = 82
-        versionName = "3.61"
+        versionCode = 83
+        versionName = "3.62"
     }
 
     signingConfigs {
@@ -144,3 +144,5 @@ android {
 // build stamp: 3.58 (79) FINAL
 
 // build stamp: 3.61 (82) — clip geometry logged, band slot no longer clips the figure
+
+// build stamp: 3.62 (83) - defect fixes: alarms, mic, tts, images, crash screen, backup

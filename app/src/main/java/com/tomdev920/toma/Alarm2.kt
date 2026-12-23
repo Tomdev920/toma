@@ -88,11 +88,24 @@ object AlarmStore {
         val list = all(ctx)
         write(ctx, list.map { if (it.id == id) it.copy(enabled = false) else it })
     }
+
+    fun setEnabled(ctx: Context, id: Int, on: Boolean) {
+        val list = all(ctx)
+        write(ctx, list.map { if (it.id == id) it.copy(enabled = on) else it })
+    }
+
+    fun byId(ctx: Context, id: Int): AlarmItem? = all(ctx).firstOrNull { it.id == id }
+
+    /** The alarm the page is showing: the one set for that exact time, if there is one. */
+    fun atTime(ctx: Context, hour: Int, minute: Int): AlarmItem? =
+        all(ctx).firstOrNull { it.enabled && it.hour == hour && it.minute == minute }
 }
 
 object AlarmScheduler {
     const val ACTION_FIRE = "com.tomdev920.toma.ALARM_FIRE"
     const val ACTION_DISMISS = "com.tomdev920.toma.ALARM_DISMISS"
+    const val ACTION_REMOVE = "com.tomdev920.toma.ALARM_REMOVE"
+    const val ACTION_CLOSE = "com.tomdev920.toma.ALARM_CLOSE"
     const val EXTRA_ID = "id"
     const val EXTRA_HOUR = "h"
     const val EXTRA_MINUTE = "m"
@@ -133,7 +146,7 @@ object AlarmScheduler {
 
     data class Scheduled(val at: Long, val exact: Boolean, val notifyOk: Boolean)
 
-    private fun notificationsAllowed(ctx: Context): Boolean {
+    fun notificationsAllowed(ctx: Context): Boolean {
         return try {
             if (Build.VERSION.SDK_INT < 33) true
             else ctx.checkSelfPermission("android.permission.POST_NOTIFICATIONS") ==
@@ -206,6 +219,17 @@ object AlarmScheduler {
             // nothing to cancel
         }
     }
+
+    /** Cancel from the id alone, for when the stored row is already gone. */
+    fun cancelId(ctx: Context, id: Int) {
+        try {
+            val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            am.cancel(firePending(ctx, AlarmItem(id, 0, 0, "", false, -1)))
+            Log.i("TOMA_ALARM", "cancelled pending id=" + id)
+        } catch (t: Throwable) {
+            Log.w("TOMA_ALARM", "cancel failed for id=" + id + ": " + t.javaClass.simpleName)
+        }
+    }
 }
 
 /** Fires at the alarm time and puts design 1 in the shade. */
@@ -221,10 +245,15 @@ class AlarmReceiver : BroadcastReceiver() {
         } catch (t: Throwable) {
             Log.w("TOMA_ALARM", "notify failed: " + t.javaClass.simpleName + " " + t.message)
         }
-        // a repeating alarm schedules its next occurrence; a one-shot is marked off
-        val item = AlarmStore.all(ctx).firstOrNull { it.id == id }
-        if (item != null && item.dow >= 0) {
-            val next = AlarmScheduler.schedule(ctx, item.copy(enabled = true))
+        // A repeating alarm schedules its next occurrence; a one-shot is marked off.
+        // A disabled alarm never comes back: dismissing it stops the chain for good.
+        val item = AlarmStore.byId(ctx, id)
+        if (item == null) {
+            Log.i("TOMA_ALARM", "fired id=" + id + " but it is gone from the store, not rescheduling")
+        } else if (!item.enabled) {
+            Log.i("TOMA_ALARM", "fired id=" + id + " while switched off, not rescheduling")
+        } else if (item.dow >= 0) {
+            val next = AlarmScheduler.schedule(ctx, item)
             Log.i("TOMA_ALARM", "repeating id=" + id + " next=" + next.at)
         } else {
             AlarmStore.disable(ctx, id)
@@ -239,6 +268,21 @@ class AlarmActionReceiver : BroadcastReceiver() {
         AlarmNotifier.stop(ctx)
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.cancel(AlarmNotifier.NOTIF_ID)
+        when (intent.action) {
+            AlarmScheduler.ACTION_REMOVE -> {
+                AlarmScheduler.cancelId(ctx, id)
+                AlarmStore.remove(ctx, id)
+                Log.i("TOMA_ALARM", "shade: removed id=" + id + " left=" + AlarmStore.all(ctx).count { it.enabled })
+            }
+            AlarmScheduler.ACTION_DISMISS -> {
+                AlarmStore.disable(ctx, id)
+                AlarmScheduler.cancelId(ctx, id)
+                Log.i("TOMA_ALARM", "shade: dismissed id=" + id + " left=" + AlarmStore.all(ctx).count { it.enabled })
+            }
+            else -> {
+                Log.i("TOMA_ALARM", "shade: closed id=" + id + ", alarm left as it is")
+            }
+        }
     }
 }
 
@@ -275,7 +319,7 @@ object AlarmNotifier {
         nm.createNotificationChannel(ch)
     }
 
-    private fun action(ctx: Context, id: Int, label: String, action: String): PendingIntent {
+    private fun action(ctx: Context, id: Int, action: String): PendingIntent {
         val i = Intent(ctx, AlarmActionReceiver::class.java)
             .setAction(action)
             .putExtra(AlarmScheduler.EXTRA_ID, id)
@@ -295,13 +339,13 @@ object AlarmNotifier {
         views.setTextViewText(R.id.alarm_chip, time + (if (hour < 12) " ص" else " م"))
         views.setTextViewText(R.id.alarm_label, label)
         views.setOnClickPendingIntent(
-            R.id.alarm_ok, action(ctx, id, label, AlarmScheduler.ACTION_DISMISS)
+            R.id.alarm_ok, action(ctx, id, AlarmScheduler.ACTION_DISMISS)
         )
         views.setOnClickPendingIntent(
-            R.id.alarm_remove, action(ctx, id, label, AlarmScheduler.ACTION_DISMISS)
+            R.id.alarm_remove, action(ctx, id, AlarmScheduler.ACTION_REMOVE)
         )
         views.setOnClickPendingIntent(
-            R.id.alarm_close, action(ctx, id, label, AlarmScheduler.ACTION_DISMISS)
+            R.id.alarm_close, action(ctx, id, AlarmScheduler.ACTION_CLOSE)
         )
 
         val full = Intent(ctx, AlarmActivity::class.java)
@@ -338,6 +382,7 @@ object AlarmNotifier {
         }
         try {
             nm.notify(NOTIF_ID, b.build())
+            Log.i("TOMA_ALARM", "notification posted id=" + id + " allowed=" + notificationsAllowed(ctx))
         } catch (t: Throwable) {
             // API 34+ may refuse a full screen intent; fall back to a plain heads-up
             Log.w("TOMA_ALARM", "notify with full screen failed: " + t.javaClass.simpleName)
@@ -349,6 +394,8 @@ object AlarmNotifier {
             }
         }
     }
+
+    private fun notificationsAllowed(ctx: Context): Boolean = AlarmScheduler.notificationsAllowed(ctx)
 
     fun stop(ctx: Context) {
         AlarmActivity.stopSound()

@@ -4,6 +4,7 @@ import android.app.Activity
 import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.os.Bundle
+import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -13,10 +14,14 @@ import android.widget.TextView
 /**
  * The alarm taking over the screen, the way design 1 shows it: Toma's card, the time, his line,
  * the chip and the three actions. Rings until one of them is pressed.
+ *
+ * The three actions do three different things now: «أنا طاحي» and «قفل» stop the ringing and
+ * leave the alarm the way it was scheduled, and «شيله» really removes it, pending intent and all.
  */
 class AlarmActivity : Activity() {
 
     private var player: MediaPlayer? = null
+    private var alarmId = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -41,6 +46,7 @@ class AlarmActivity : Activity() {
         val minute = intent.getIntExtra(AlarmScheduler.EXTRA_MINUTE, 30)
         val label = intent.getStringExtra(AlarmScheduler.EXTRA_LABEL) ?: "المنبه توما جمبك"
         val id = intent.getIntExtra(AlarmScheduler.EXTRA_ID, 0)
+        alarmId = id
         val time = String.format("%02d:%02d", hour, minute)
 
         val root = LinearLayout(this)
@@ -96,19 +102,19 @@ class AlarmActivity : Activity() {
         actions.gravity = Gravity.CENTER_VERTICAL
         actions.setPadding(0, dpi(10f), 0, dpi(10f))
 
-        fun actionBtn(text: String, filled: Boolean, weight: Float): TextView {
+        fun actionBtn(text: String, filled: Boolean, run: () -> Unit): TextView {
             val v = TextView(this)
             v.text = text
             v.cssText(12.5f, 700, if (filled) 0xFFFFFFFF.toInt() else C.INK)
             v.gravity = Gravity.CENTER
             if (filled) v.background = RRDrawable(C.OLIVE, radii4(dp(19f)))
-            v.setOnClickListener { dismissAll(id) }
+            v.setOnClickListener { run() }
             return v
         }
 
-        actions.addView(actionBtn("قفل", false, 1f), LinearLayout.LayoutParams(0, dpi(40f), 1f))
-        actions.addView(actionBtn("شيله", false, 1f), LinearLayout.LayoutParams(0, dpi(40f), 1f))
-        actions.addView(actionBtn("أنا طاحي", true, 1.2f), LinearLayout.LayoutParams(0, dpi(38f), 1.2f))
+        actions.addView(actionBtn("قفل", false) { stopAndLeave() }, LinearLayout.LayoutParams(0, dpi(40f), 1f))
+        actions.addView(actionBtn("شيله", false) { removeAlarm() }, LinearLayout.LayoutParams(0, dpi(40f), 1f))
+        actions.addView(actionBtn("أنا طاحي", true) { stopAndLeave() }, LinearLayout.LayoutParams(0, dpi(38f), 1.2f))
         card.addView(actions, LinearLayout.LayoutParams(-1, -2))
 
         root.addView(card, LinearLayout.LayoutParams(-1, -2))
@@ -138,7 +144,23 @@ class AlarmActivity : Activity() {
         }
     }
 
-    private fun dismissAll(id: Int) {
+    /** «أنا طاحي» and «قفل»: stop the ringing, leave the alarm scheduled as it was. */
+    private fun stopAndLeave() {
+        Log.i("TOMA_ALARM", "screen: dismissed id=" + alarmId + ", left=" +
+            AlarmStore.all(this).count { it.enabled })
+        close()
+    }
+
+    /** «شيله»: take the alarm out of the store and cancel its pending intent. */
+    private fun removeAlarm() {
+        AlarmScheduler.cancelId(this, alarmId)
+        AlarmStore.remove(this, alarmId)
+        Log.i("TOMA_ALARM", "screen: removed id=" + alarmId + ", left=" +
+            AlarmStore.all(this).count { it.enabled })
+        close()
+    }
+
+    private fun close() {
         stopSound()
         try {
             val nm = getSystemService(NOTIFICATION_SERVICE) as android.app.NotificationManager
@@ -146,8 +168,12 @@ class AlarmActivity : Activity() {
         } catch (t: Throwable) {
             // nothing to cancel
         }
-        AlarmStore.disable(this, id)
         finish()
+    }
+
+    @Deprecated("the platform still calls this on API 33 and below")
+    override fun onBackPressed() {
+        close()
     }
 
     override fun onDestroy() {

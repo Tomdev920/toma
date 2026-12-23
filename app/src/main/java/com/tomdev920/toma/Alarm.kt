@@ -7,10 +7,12 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
 import android.provider.AlarmClock
+import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 
 /** Toma's face: the cut-out head itself, no circle, no frame. */
@@ -38,11 +40,14 @@ class RoundFace(ctx: android.content.Context) : View(ctx) {
 
 /**
  * "المنبه توما جمبك", design 1: the card with Toma's face at its corner, the time and the
- * message inside it, and the three actions under a hairline. Setting the alarm hands it to the
- * phone's own clock app through the public AlarmClock intent, so nothing needs a permission.
+ * message inside it, and the three actions under a hairline.
+ *
+ * The whole page scrolls, so a long list of alarms is reachable instead of running off the
+ * bottom of the screen.
  */
-class AlarmScreen(private val act: MainActivity) : LinearLayout(act) {
+class AlarmScreen(private val act: MainActivity) : ScrollView(act) {
 
+    private val col = LinearLayout(act)
     private val listBox = LinearLayout(act)
     private val timeView = TextView(act)
     private val chipView = TextView(act)
@@ -55,9 +60,10 @@ class AlarmScreen(private val act: MainActivity) : LinearLayout(act) {
         private set
 
     init {
-        orientation = VERTICAL
-        listBox.orientation = VERTICAL
+        col.orientation = LinearLayout.VERTICAL
+        listBox.orientation = LinearLayout.VERTICAL
         background = AppBgDrawable()
+        isFillViewport = true
 
         val top = FrameLayout(act)
         top.setPadding(dpi(20f), dpi(10f), dpi(20f), dpi(4f))
@@ -70,18 +76,18 @@ class AlarmScreen(private val act: MainActivity) : LinearLayout(act) {
         back.setOnClickListener { act.closeAlarm() }
         pressScale(back)
         top.addView(back, FrameLayout.LayoutParams(dpi(30f), dpi(30f), Gravity.START or Gravity.CENTER_VERTICAL))
-        addView(top, lp(-1, dpi(56f)))
+        col.addView(top, lp(-1, dpi(56f)))
 
         // the card
         val card = LinearLayout(act)
-        card.orientation = VERTICAL
+        card.orientation = LinearLayout.VERTICAL
         card.setPadding(dpi(16f), dpi(14f), dpi(16f), 0)
         card.background = RRDrawable(
             C.SURFACE, radii4(dp(22f)), C.LINE, dp(1f), C.FIELD_SHADOW, dp(18f), dp(6f)
         )
 
         val head = LinearLayout(act)
-        head.orientation = HORIZONTAL
+        head.orientation = LinearLayout.HORIZONTAL
         head.gravity = Gravity.CENTER_VERTICAL
         val who = TextView(act).apply {
             text = "توما"
@@ -125,7 +131,7 @@ class AlarmScreen(private val act: MainActivity) : LinearLayout(act) {
         card.addView(hair, LinearLayout.LayoutParams(-1, Math.max(1, dpi(1f))).apply { topMargin = dpi(12f) })
 
         val actions = LinearLayout(act)
-        actions.orientation = HORIZONTAL
+        actions.orientation = LinearLayout.HORIZONTAL
         actions.gravity = Gravity.CENTER_VERTICAL
         actions.setPadding(0, dpi(10f), 0, dpi(10f))
 
@@ -144,7 +150,9 @@ class AlarmScreen(private val act: MainActivity) : LinearLayout(act) {
             cssText(12.5f, 600, C.INK)
             gravity = Gravity.CENTER
         }
-        off.setOnClickListener { act.closeAlarm() }
+        // «شيله» used to only close the page. Now it takes the alarm set for the time on the
+        // card out of the store and cancels it, and says so.
+        off.setOnClickListener { removeAtShownTime() }
         actions.addView(off, LinearLayout.LayoutParams(0, -1, 1f))
 
         val close = TextView(act).apply {
@@ -156,7 +164,7 @@ class AlarmScreen(private val act: MainActivity) : LinearLayout(act) {
         actions.addView(close, LinearLayout.LayoutParams(0, -1, 1f))
 
         card.addView(actions, lp(-1, -2))
-        addView(card, LinearLayout.LayoutParams(-1, -2).apply {
+        col.addView(card, LinearLayout.LayoutParams(-1, -2).apply {
             leftMargin = dpi(18f); rightMargin = dpi(18f); topMargin = dpi(8f)
         })
 
@@ -165,14 +173,12 @@ class AlarmScreen(private val act: MainActivity) : LinearLayout(act) {
             cssText(10.5f, 400, C.FAINT, lineHeight = 1.6f)
             gravity = Gravity.CENTER
         }
-        addView(noteView, LinearLayout.LayoutParams(-1, -2).apply {
+        col.addView(noteView, LinearLayout.LayoutParams(-1, -2).apply {
             leftMargin = dpi(24f); rightMargin = dpi(24f); topMargin = dpi(10f)
         })
 
-        addView(View(act), lp(-1, 0, 1f))
-
         val buttons = LinearLayout(act)
-        buttons.orientation = HORIZONTAL
+        buttons.orientation = LinearLayout.HORIZONTAL
         buttons.gravity = Gravity.CENTER
         buttons.setPadding(dpi(20f), 0, dpi(20f), dpi(24f))
 
@@ -196,7 +202,7 @@ class AlarmScreen(private val act: MainActivity) : LinearLayout(act) {
         pressScale(set)
         buttons.addView(set, LinearLayout.LayoutParams(dpi(150f), dpi(46f)).apply { leftMargin = dpi(10f) })
 
-        addView(buttons, lp(-1, -2))
+        col.addView(buttons, lp(-1, -2))
 
         val listTitle = TextView(act).apply {
             text = "المنبهات المتظبطة"
@@ -204,13 +210,14 @@ class AlarmScreen(private val act: MainActivity) : LinearLayout(act) {
             gravity = Gravity.END
             textDirection = View.TEXT_DIRECTION_RTL
         }
-        addView(listTitle, LinearLayout.LayoutParams(-1, -2).apply {
+        col.addView(listTitle, LinearLayout.LayoutParams(-1, -2).apply {
             leftMargin = dpi(26f); rightMargin = dpi(26f); topMargin = dpi(18f)
         })
-        addView(listBox, LinearLayout.LayoutParams(-1, -2).apply {
-            leftMargin = dpi(18f); rightMargin = dpi(18f); topMargin = dpi(6f)
+        col.addView(listBox, LinearLayout.LayoutParams(-1, -2).apply {
+            leftMargin = dpi(18f); rightMargin = dpi(18f); topMargin = dpi(6f); bottomMargin = dpi(28f)
         })
-        addView(View(act), lp(-1, 0, 1f))
+
+        addView(col, LayoutParams(-1, -2))
         refreshList()
         showTime(hour, minute)
     }
@@ -227,12 +234,28 @@ class AlarmScreen(private val act: MainActivity) : LinearLayout(act) {
         else -> "مرة واحدة"
     }
 
+    /** «شيله» on the card: drop the alarm that is set for the time the card shows. */
+    private fun removeAtShownTime() {
+        val item = AlarmStore.atTime(act, hour, minute)
+        if (item == null) {
+            noteView.text = "مفيش منبه متظبط على " + label() + " " + suffix()
+            Log.i("TOMA_ALARM", "screen remove: nothing at " + hour + ":" + minute)
+            return
+        }
+        AlarmScheduler.cancel(act, item)
+        AlarmStore.remove(act, item.id)
+        noteView.text = "شيلت منبه " + label() + " " + suffix()
+        Log.i("TOMA_ALARM", "screen remove id=" + item.id + " at " + hour + ":" + minute +
+            " left=" + AlarmStore.all(act).count { it.enabled })
+        refreshList()
+    }
+
     /** Every alarm that is set, oldest first, with a way to drop each one. */
     fun refreshList() {
         listBox.removeAllViews()
         val items = AlarmStore.all(act).filter { it.enabled }.sortedBy { it.hour * 60 + it.minute }
-        android.util.Log.i("TOMA_ALARM", "list rows=" + items.size)
-        android.util.Log.i("TOMA_ALARM", "store=" + AlarmStore.all(act).joinToString(";") {
+        Log.i("TOMA_ALARM", "list rows=" + items.size)
+        Log.i("TOMA_ALARM", "store=" + AlarmStore.all(act).joinToString(";") {
             "id=" + it.id + " " + String.format("%02d:%02d", it.hour, it.minute) + " dow=" + it.dow +
                 " on=" + it.enabled
         })
@@ -247,7 +270,7 @@ class AlarmScreen(private val act: MainActivity) : LinearLayout(act) {
         }
         for (item in items) {
             val row = LinearLayout(act)
-            row.orientation = HORIZONTAL
+            row.orientation = LinearLayout.HORIZONTAL
             row.gravity = Gravity.CENTER_VERTICAL
             row.background = RRDrawable(C.SURFACE, radii4(dp(16f)), C.LINE, dp(1f))
             row.setPadding(dpi(12f), dpi(10f), dpi(12f), dpi(10f))
@@ -258,10 +281,10 @@ class AlarmScreen(private val act: MainActivity) : LinearLayout(act) {
                 gravity = Gravity.CENTER
             }
             drop.setOnClickListener {
-                android.util.Log.i("TOMA_ALARM", "tap remove id=" + item.id)
+                Log.i("TOMA_ALARM", "tap remove id=" + item.id)
                 AlarmScheduler.cancel(act, item)
                 AlarmStore.remove(act, item.id)
-                android.util.Log.i("TOMA_ALARM", "removed id=" + item.id)
+                Log.i("TOMA_ALARM", "removed id=" + item.id)
                 refreshList()
             }
             row.addView(drop, LinearLayout.LayoutParams(dpi(46f), dpi(30f)))
@@ -309,13 +332,20 @@ class AlarmScreen(private val act: MainActivity) : LinearLayout(act) {
         AlarmNotifier.ensureChannel(act)
         val item = AlarmStore.add(act, hour, minute, MSG, -1)
         val r = AlarmScheduler.schedule(act, item)
-        android.util.Log.i("TOMA_ALARM", "screen add id=" + item.id + " at=" + r.at +
+        Log.i("TOMA_ALARM", "screen add id=" + item.id + " at=" + r.at +
             " exact=" + r.exact + " notify=" + r.notifyOk)
         if (r.at > 0L) {
-            noteView.text = "المنبه اتظبط على " + label() + " " + suffix()
+            noteView.text = if (r.notifyOk) {
+                "المنبه اتظبط على " + label() + " " + suffix()
+            } else {
+                // never claim a ring we cannot deliver: ask for the permission instead
+                act.ensureNotifPermission()
+                "المنبه اتظبط على " + label() + " " + suffix() +
+                    "، بس محتاج تسمح بالإشعارات عشان يرن"
+            }
         } else {
             val sysR = Alarms.set(act, hour, minute, MSG)
-            android.util.Log.i("TOMA_ALARM", "screen fallback route=" + sysR.route + " ok=" + sysR.ok)
+            Log.i("TOMA_ALARM", "screen fallback route=" + sysR.route + " ok=" + sysR.ok)
             noteView.text = if (sysR.ok) "المنبه اتظبط على " + label() + " " + suffix() + " في ساعة الموبايل"
             else "مفيش تطبيق منبه بيرد على الموبايل ده. ظبّطه من ساعة الموبايل وأنا هفكرك."
         }
@@ -348,18 +378,20 @@ object Alarms {
             null
         }
         val who = resolved?.activityInfo?.let { it.packageName + "/" + it.name } ?: "null"
-        android.util.Log.i("TOMA_ALARM", "system resolve=" + who)
+        Log.i("TOMA_ALARM", "system resolve=" + who)
         if (resolved == null) return Result(false, "no-resolver")
         return try {
             act.startActivity(intent)
             Result(true, "system")
         } catch (t: Throwable) {
-            android.util.Log.i("TOMA_ALARM", "system start failed: " + t.javaClass.simpleName)
+            Log.i("TOMA_ALARM", "system start failed: " + t.javaClass.simpleName)
             Result(false, t.javaClass.simpleName)
         }
     }
 
     fun set(act: android.app.Activity, hour: Int, minute: Int, msg: String): Result {
+        // Only routes that really carry the time count as a set. A bare SET_ALARM opens the
+        // clock app on its own default time, so it is reported as "opened", not "set".
         val routes = listOf(
             "SET_ALARM+skip" to Intent(AlarmClock.ACTION_SET_ALARM)
                 .putExtra(AlarmClock.EXTRA_HOUR, hour)
@@ -370,9 +402,7 @@ object Alarms {
                 .putExtra(AlarmClock.EXTRA_HOUR, hour)
                 .putExtra(AlarmClock.EXTRA_MINUTES, minute)
                 .putExtra(AlarmClock.EXTRA_MESSAGE, msg)
-                .putExtra(AlarmClock.EXTRA_SKIP_UI, false),
-            "SET_ALARM+bare" to Intent(AlarmClock.ACTION_SET_ALARM),
-            "SHOW_ALARMS" to Intent(AlarmClock.ACTION_SHOW_ALARMS)
+                .putExtra(AlarmClock.EXTRA_SKIP_UI, false)
         )
         for ((name, intent) in routes) {
             val resolved = try {
@@ -381,17 +411,17 @@ object Alarms {
                 null
             }
             val who = resolved?.activityInfo?.let { it.packageName + "/" + it.name } ?: "null"
-            android.util.Log.i("TOMA_ALARM", name + " resolves to " + who)
+            Log.i("TOMA_ALARM", name + " resolves to " + who)
             if (resolved == null) continue
             try {
                 act.startActivity(intent)
-                android.util.Log.i("TOMA_ALARM", name + " started")
+                Log.i("TOMA_ALARM", name + " started")
                 return Result(true, name)
             } catch (t: Throwable) {
-                android.util.Log.i("TOMA_ALARM", name + " start failed: " + t.javaClass.simpleName)
+                Log.i("TOMA_ALARM", name + " start failed: " + t.javaClass.simpleName)
             }
         }
-        android.util.Log.i("TOMA_ALARM", "no route worked")
+        Log.i("TOMA_ALARM", "no route worked")
         return Result(false, "none")
     }
 }
