@@ -4,9 +4,6 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
-import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.text.Editable
@@ -14,6 +11,8 @@ import android.text.TextWatcher
 import android.graphics.BitmapFactory
 import android.content.Context
 import android.media.AudioManager
+import android.media.AudioRecord
+import android.media.MediaPlayer
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -80,7 +79,8 @@ class MainActivity : Activity() {
      *  a fresh open starts on sleepy, and the home only walks once he has been in the chat. */
     private var enteredChat = false
 
-    // ---- «اسمع»: the phone's own Arabic voice, one reply at a time
+    // ---- «اسمع»: TOMA's own voice from the Worker (Groq Orpheus). The phone's own
+    // engine is only the fallback, and it says so on the pill when it takes over.
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var ttsInitDone = false
@@ -88,6 +88,23 @@ class MainActivity : Activity() {
     /** «اسمع» was tapped before the engine finished starting: play it the moment it is ready */
     private var pendingSay: Pair<String, TextView>? = null
     private var focusListener: AudioManager.OnAudioFocusChangeListener? = null
+    private var player: MediaPlayer? = null
+    /** every «اسمع» tap gets a number, so a slow answer for an old tap can never talk over a new one */
+    private var saySeq = 0
+
+    // ---- the mic: recorded here, turned into text by the Worker's Whisper, put in the field
+    private var recorder: AudioRecord? = null
+    private var recThread: Thread? = null
+    private var recBuf: java.io.ByteArrayOutputStream? = null
+    private var recBytes = 0
+    private var recStart = 0L
+    private var recSpoke = false
+    private var listening = false
+    private var transcribing = false
+    /** every clip gets a number too: a cancel bumps it, and a late answer is thrown away */
+    private var micSeq = 0
+    private var micHome = true
+    private var micStatusShown = false
 
     // ---- the mic: SpeechRecognizer in Egyptian Arabic, straight into the field
     private var speech: SpeechRecognizer? = null
@@ -118,6 +135,9 @@ class MainActivity : Activity() {
         // The Worker's gate. Baked into the APK, so it stops someone curling the URL,
         // not a determined attacker. Never logged, never shown.
         private const val APP_KEY = "7yxii8uMBsw_ZZPR17Sxpzv9R8eWvZNbeeAGD38yxrU"
+        // TOMA's voice, spoken by the Worker (Groq Orpheus Arabic Saudi). The key stays on
+        // the server; the app only ever sends text and gets audio back.
+        private const val SAY_VOICE = "noura"
         private const val IDLE_MS = 5000L
         private const val UA =
             "Mozilla/5.0 (Linux; Android 14; Pixel 6) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
@@ -1322,7 +1342,10 @@ class MainActivity : Activity() {
         return o.toString()
     }
 
-    // ---------------------------------------------------------------- «اسمع» — text to speech
+    // ---------------------------------------------------------------- «اسمع» — TOMA's voice
+    // The reply is spoken by TOMA's own voice (Groq Orpheus, voice noura) behind the Worker,
+    // so the key never sits in the APK. The phone's engine only steps in when the Worker
+    // cannot answer at all, and then the pill says «موبايل» so it is never passed off as TOMA.
 
     private fun activeDock(): Dock = if (chat.visibility == View.VISIBLE) chat.dockObj else home.dockObj
 
@@ -1363,44 +1386,144 @@ class MainActivity : Activity() {
                 Log.i("TOMA_SAY", "tts ready=" + ttsReady + " lang=" + r)
                 val held = pendingSay
                 pendingSay = null
-                if (ttsReady && held != null) speakNow(held.first, held.second)
+                if (ttsReady && held != null) speakWithPhone(held.first, held.second)
             }
         })
     }
 
     /** One voice at a time: a new pill silences the one before it. */
     fun speakOrStop(text: String, pill: TextView) {
-        val t = tts
-        if (sayPill === pill && t != null && t.isSpeaking) {
+        val busy = (player != null && player!!.isPlaying) || tts?.isSpeaking == true || pendingSay != null
+        if (sayPill === pill && busy) {
             stopSpeaking()
             return
         }
         stopSpeaking()
+        if (text.isBlank()) return
+        sayPill = pill
+        pill.text = "ثانية…"
+        fetchSay(text, pill)
+    }
+
+    /** Ask the Worker for the audio. It answers with a data: URL whatever engine it used. */
+    private fun fetchSay(text: String, pill: TextView) {
+        val seq = ++saySeq
+        Thread {
+            var audio: ByteArray? = null
+            var engine = ""
+            var why = ""
+            val started = System.currentTimeMillis()
+            try {
+                val body = JSONObject()
+                    .put("text", text)
+                    .put("engine", "groq")
+                    .put("voice", SAY_VOICE)
+                    .toString()
+                val conn = URL(API + "/speak").openConnection() as HttpURLConnection
+                conn.requestMethod = "POST"
+                conn.connectTimeout = 12000
+                conn.readTimeout = 45000
+                conn.doOutput = true
+                conn.setRequestProperty("Content-Type", "application/json")
+                conn.setRequestProperty("User-Agent", UA)
+                conn.setRequestProperty("Accept", "application/json")
+                conn.setRequestProperty("x-toma-key", APP_KEY)
+                conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                val code = conn.responseCode
+                if (code in 200..299) {
+                    val sb = StringBuilder()
+                    BufferedReader(conn.inputStream.reader(Charsets.UTF_8)).use { r ->
+                        var line = r.readLine()
+                        while (line != null) {
+                            sb.append(line)
+                            line = r.readLine()
+                        }
+                    }
+                    val j = JSONObject(sb.toString())
+                    engine = j.optString("engine", "")
+                    val dataUrl = j.optString("audio", "")
+                    val b64 = dataUrl.substringAfter("base64,", "")
+                    if (b64.isNotEmpty()) audio = android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
+                    if (audio == null) why = "no audio in reply"
+                } else {
+                    why = "http " + code
+                }
+            } catch (t: Throwable) {
+                why = t.javaClass.simpleName
+            }
+            val got = audio
+            val eng = engine
+            val err = why
+            val ms = System.currentTimeMillis() - started
+            main.post {
+                if (isFinishing || isDestroyed || seq != saySeq || sayPill !== pill) return@post
+                Log.i("TOMA_SAY", "engine=" + eng + " bytes=" + (got?.size ?: 0) + " ms=" + ms +
+                    (if (err.isNotEmpty()) " err=" + err else ""))
+                if (got != null && got.isNotEmpty()) playSay(got, eng, text, pill)
+                else speakWithPhone(text, pill)
+            }
+        }.start()
+    }
+
+    /** Play what the Worker sent. Any failure hands the same sentence to the phone's engine. */
+    private fun playSay(bytes: ByteArray, engine: String, text: String, pill: TextView) {
+        var p: MediaPlayer? = null
+        try {
+            val f = java.io.File(cacheDir, "say_" + System.currentTimeMillis() + ".wav")
+            f.writeBytes(bytes)
+            if (!requestAudioFocus()) Log.i("TOMA_SAY", "no audio focus, speaking anyway")
+            p = MediaPlayer()
+            player = p
+            p.setDataSource(f.absolutePath)
+            p.setOnCompletionListener {
+                main.post {
+                    if (!isFinishing && !isDestroyed) stopSpeaking()
+                }
+            }
+            p.setOnErrorListener { _, _, _ ->
+                main.post { if (!isFinishing && !isDestroyed) stopSpeaking() }
+                true
+            }
+            p.prepare()
+            p.start()
+            sayPill = pill
+            pill.text = "وقف"
+            pill.setTextColor(0xFFF6F3EA.toInt())
+            pill.background = RRDrawable(C.OLIVE, radii4(dp(99f)))
+            Log.i("TOMA_SAY", "playing engine=" + engine + " dur_ms=" + p.duration)
+        } catch (t: Throwable) {
+            Log.w("TOMA_SAY", "play failed: " + t.javaClass.simpleName)
+            try { p?.release() } catch (_: Throwable) {}
+            player = null
+            speakWithPhone(text, pill)
+        }
+    }
+
+    /** The phone's own Arabic voice. Only used when TOMA's voice cannot be fetched, and labelled. */
+    private fun speakWithPhone(text: String, pill: TextView) {
+        val t = tts
         if (t == null || !ttsReady) {
             if (t != null && !ttsInitDone) {
-                // the engine is still starting: keep the tap and speak the moment it is ready
                 pendingSay = text to pill
+                sayPill = pill
                 pill.text = "ثانية…"
                 Log.i("TOMA_SAY", "tts still starting, holding the request")
                 return
             }
-            Log.i("TOMA_SAY", "no arabic voice on this phone")
+            Log.i("TOMA_SAY", "no voice at all: no worker audio, no arabic engine")
+            sayPill = null
             pill.text = "الصوت مش شغال"
             main.postDelayed({
                 if (sayPill == null) pill.text = "اسمع"
             }, 3000L)
             return
         }
-        speakNow(text, pill)
-    }
-
-    private fun speakNow(text: String, pill: TextView) {
-        val t = tts ?: return
         if (!requestAudioFocus()) Log.i("TOMA_SAY", "no audio focus, speaking anyway")
         sayPill = pill
-        pill.text = "وقف"
+        pill.text = "وقف · موبايل"
         pill.setTextColor(0xFFF6F3EA.toInt())
         pill.background = RRDrawable(C.OLIVE, radii4(dp(99f)))
+        Log.i("TOMA_SAY", "fallback to the phone's engine")
         t.speak(text, TextToSpeech.QUEUE_FLUSH, null, "tom")
     }
 
@@ -1437,6 +1560,14 @@ class MainActivity : Activity() {
 
     fun stopSpeaking() {
         pendingSay = null
+        saySeq++
+        try {
+            player?.stop()
+        } catch (_: Throwable) {}
+        try {
+            player?.release()
+        } catch (_: Throwable) {}
+        player = null
         try {
             tts?.stop()
         } catch (_: Throwable) {}
@@ -1450,6 +1581,9 @@ class MainActivity : Activity() {
     }
 
     // ---------------------------------------------------------------- the mic
+    // The clip is recorded here, uploaded to TOMA's Worker, and the Worker asks Groq's
+    // Whisper for the text. Nothing is sent anywhere until he has been told once, in
+    // plain words, and the text lands in the field so he can fix it before sending.
 
     private fun micMsg(m: String?) {
         try {
@@ -1457,10 +1591,41 @@ class MainActivity : Activity() {
         } catch (_: Throwable) {}
     }
 
+    private fun micNoticeSeen(): Boolean = prefs().getBoolean("mic_notice_v1", false)
+
+    /** Said once, before the first upload, and never buried. */
+    private fun showMicNotice() {
+        android.app.AlertDialog.Builder(this)
+            .setTitle("المايك")
+            .setMessage(
+                "لما تدوس على المايك، تومة بيسجل كلامك ويبعته من الموبايل للسيرفر بتاعه، " +
+                    "والسيرفر بيبعته لجوجل Groq عشان يحوله لنص.\n\n" +
+                    "التسجيل بيتبعت مرة واحدة عشان يتحول لنص بس، ومش بيتحفظ عند حد. " +
+                    "لو مش عايز، اكتب كلامك عادي — الكتابة شغالة زي ما هي."
+            )
+            .setPositiveButton("تمام، كمل") { _, _ ->
+                prefs().edit().putBoolean("mic_notice_v1", true).apply()
+                Log.i("TOMA_MIC", "upload notice accepted")
+                startRecording()
+            }
+            .setNegativeButton("إلغاء") { _, _ ->
+                Log.i("TOMA_MIC", "upload notice declined, nothing recorded")
+                micMsg(null)
+            }
+            .show()
+    }
+
     fun onMicClick(fromHome: Boolean) {
         if (listening) {
-            stopListening()
+            finishRecording()
+            return
+        }
+        if (transcribing) {
+            // a second tap while the clip is in the air cancels it: the answer is thrown away
+            micSeq++
+            transcribing = false
             micMsg(null)
+            Log.i("TOMA_MIC", "cancelled while transcribing, answer will be ignored")
             return
         }
         micHome = fromHome
@@ -1468,9 +1633,11 @@ class MainActivity : Activity() {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC_PERM)
             return
         }
-        // TOMA must not be talking while the mic is open, or he records himself
-        stopSpeaking()
-        startListening()
+        if (!micNoticeSeen()) {
+            showMicNotice()
+            return
+        }
+        startRecording()
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -1484,103 +1651,242 @@ class MainActivity : Activity() {
         val ok = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
         if (ok) {
             stopSpeaking()
-            startListening()
+            if (!micNoticeSeen()) showMicNotice() else startRecording()
         } else micMsg("المايك مرفوض — اسمح للميك من إعدادات التطبيق")
     }
 
+    /** Cancel: close the mic and drop the buffer. Nothing is uploaded from here, ever. */
     private fun stopListening() {
+        val was = listening
         listening = false
-        val r = speech
-        speech = null
-        if (r != null) {
+        micSeq++
+        transcribing = false
+        recBuf = null
+        val rec = recorder
+        recorder = null
+        if (rec != null) {
             try {
-                r.setRecognitionListener(null)
-                r.stopListening()
-                r.cancel()
-                r.destroy()
+                rec.stop()
+            } catch (_: Throwable) {}
+            try {
+                rec.release()
             } catch (_: Throwable) {}
         }
+        recThread = null
+        if (was) Log.i("TOMA_MIC", "cancelled, nothing uploaded")
     }
 
-    private fun startListening() {
-        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            micMsg("الموبايل ده مش فيه خدمة تحويل الكلام لنص")
+    private fun startRecording() {
+        stopListening()
+        stopSpeaking()
+        val rate = 16000
+        val min = AudioRecord.getMinBufferSize(
+            rate, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT
+        )
+        if (min <= 0) {
+            micMsg("مفيش مايك متاح على الجهاز")
             return
         }
-        stopListening()
-        val input = if (micHome) home.input else chat.input
-        val base = if (input.text.isNullOrEmpty()) "" else input.text.toString().trimEnd() + " "
-        val r = try {
-            SpeechRecognizer.createSpeechRecognizer(this)
+        val rec = try {
+            AudioRecord.Builder()
+                .setAudioSource(android.media.MediaRecorder.AudioSource.VOICE_RECOGNITION)
+                .setAudioFormat(
+                    android.media.AudioFormat.Builder()
+                        .setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(rate)
+                        .setChannelMask(android.media.AudioFormat.CHANNEL_IN_MONO)
+                        .build()
+                )
+                .setBufferSizeInBytes(Math.max(min, rate))
+                .build()
         } catch (t: Throwable) {
+            Log.w("TOMA_MIC", "no recorder: " + t.javaClass.simpleName)
             micMsg("مش قادر أشغّل المايك")
             return
         }
-        speech = r
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar-EG")
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ar-EG")
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+        if (rec.state != AudioRecord.STATE_INITIALIZED) {
+            try {
+                rec.release()
+            } catch (_: Throwable) {}
+            micMsg("مش قادر أشغّل المايك")
+            return
         }
-        r.setRecognitionListener(object : RecognitionListener {
-            private fun write(text: String) {
-                input.setText(base + text)
-                input.setSelection(input.text.length)
-            }
-
-            override fun onReadyForSpeech(params: Bundle?) {}
-            override fun onBeginningOfSpeech() {}
-            override fun onRmsChanged(rmsdB: Float) {}
-            override fun onBufferReceived(buffer: ByteArray?) {}
-            override fun onEndOfSpeech() {}
-
-            override fun onPartialResults(partialResults: Bundle?) {
-                val t = partialResults
-                    ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                    ?.firstOrNull()
-                if (!t.isNullOrEmpty()) write(t)
-            }
-
-            override fun onResults(results: Bundle?) {
-                val t = results
-                    ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                    ?.firstOrNull()
-                if (!t.isNullOrEmpty()) {
-                    write(t)
-                    Log.i("TOMA_MIC", "heard: " + t.take(60))
-                } else {
-                    micMsg("مسمعتش حاجة، جرّب تاني")
-                }
-                stopListening()
-                micMsg(null)
-            }
-
-            override fun onError(error: Int) {
-                Log.i("TOMA_MIC", "error " + error)
-                micMsg(
-                    when (error) {
-                        SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "مسمعتش حاجة، جرّب تاني"
-                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "المايك مرفوض — اسمح للميك من إعدادات التطبيق"
-                        SpeechRecognizer.ERROR_AUDIO -> "مفيش مايك متاح على الجهاز"
-                        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "النت قطع والاستماع وقف"
-                        else -> "الاستماع وقف"
-                    }
-                )
-                stopListening()
-            }
-
-            override fun onEvent(eventType: Int, params: Bundle?) {}
-        })
+        val out = java.io.ByteArrayOutputStream(rate * 2 * 20)
+        recorder = rec
+        recBuf = out
+        recBytes = 0
+        recSpoke = false
+        recStart = System.currentTimeMillis()
+        listening = true
         try {
-            r.startListening(intent)
-            listening = true
-            micMsg("بسمعك…")
+            rec.startRecording()
         } catch (t: Throwable) {
+            listening = false
+            try {
+                rec.release()
+            } catch (_: Throwable) {}
+            recorder = null
             micMsg("مش قادر أبدأ الاستماع")
-            stopListening()
+            return
         }
+        micMsg("بسمعك… دوس تاني لما تخلص")
+        Log.i("TOMA_MIC", "recording started")
+        val thread = Thread {
+            val buf = ShortArray(Math.max(min, rate) / 2)
+            var silence = 0
+            while (listening) {
+                val n = try {
+                    rec.read(buf, 0, buf.size)
+                } catch (t: Throwable) {
+                    -1
+                }
+                if (n < 0) break
+                if (n == 0) continue
+                var peak = 0
+                val bytes = ByteArray(n * 2)
+                for (i in 0 until n) {
+                    val v = buf[i].toInt()
+                    if (Math.abs(v) > peak) peak = Math.abs(v)
+                    bytes[i * 2] = (v and 0xFF).toByte()
+                    bytes[i * 2 + 1] = ((v shr 8) and 0xFF).toByte()
+                }
+                out.write(bytes)
+                recBytes += bytes.size
+                val now = System.currentTimeMillis()
+                if (peak > 1200) {
+                    recSpoke = true
+                    silence = 0
+                } else if (recSpoke) {
+                    silence += n * 1000 / rate
+                }
+                if (recSpoke && silence > 1200) {
+                    Log.i("TOMA_MIC", "stopped on silence after " + (now - recStart) + "ms")
+                    break
+                }
+                if (now - recStart > 20000) {
+                    Log.i("TOMA_MIC", "stopped at the 20s limit")
+                    break
+                }
+                if (!recSpoke && now - recStart > 8000) {
+                    Log.i("TOMA_MIC", "stopped: nothing was said")
+                    break
+                }
+            }
+            main.post { if (!isFinishing && !isDestroyed) finishRecording() }
+        }
+        recThread = thread
+        thread.start()
+    }
+
+    /** Close the mic and hand the clip over. If this was a cancel, listening is already false. */
+    private fun finishRecording() {
+        if (!listening) return
+        listening = false
+        val rec = recorder
+        recorder = null
+        if (rec != null) {
+            try {
+                rec.stop()
+            } catch (_: Throwable) {}
+            try {
+                rec.release()
+            } catch (_: Throwable) {}
+        }
+        recThread = null
+        val out = recBuf
+        recBuf = null
+        val pcm = out?.toByteArray() ?: ByteArray(0)
+        Log.i("TOMA_MIC", "recorded bytes=" + pcm.size + " spoke=" + recSpoke)
+        if (pcm.size < 8000) {
+            micMsg("مسمعتش حاجة، جرّب تاني")
+            main.postDelayed({ micMsg(null) }, 2000)
+            return
+        }
+        uploadClip(wavOf(pcm, 16000))
+    }
+
+    /** A WAV around the raw PCM, so Whisper gets a format it always understands. */
+    private fun wavOf(pcm: ByteArray, rate: Int): ByteArray {
+        val n = pcm.size
+        val h = java.nio.ByteBuffer.allocate(44).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        h.put("RIFF".toByteArray(Charsets.US_ASCII))
+        h.putInt(36 + n)
+        h.put("WAVE".toByteArray(Charsets.US_ASCII))
+        h.put("fmt ".toByteArray(Charsets.US_ASCII))
+        h.putInt(16)
+        h.putShort(1.toShort())
+        h.putShort(1.toShort())
+        h.putInt(rate)
+        h.putInt(rate * 2)
+        h.putShort(2.toShort())
+        h.putShort(16.toShort())
+        h.put("data".toByteArray(Charsets.US_ASCII))
+        h.putInt(n)
+        return h.array() + pcm
+    }
+
+    /** The clip goes up, the text comes back, and it lands in the field for him to fix. */
+    private fun uploadClip(wav: ByteArray) {
+        val seq = ++micSeq
+        transcribing = true
+        micMsg("بفهم اللي قلته…")
+        val input = if (micHome) home.input else chat.input
+        Thread {
+            var text = ""
+            var why = ""
+            val started = System.currentTimeMillis()
+            try {
+                val body = JSONObject()
+                    .put("audio", android.util.Base64.encodeToString(wav, android.util.Base64.NO_WRAP))
+                    .put("mime", "audio/wav")
+                    .put("lang", "ar")
+                    .toString()
+                val conn = URL(API + "/stt").openConnection() as HttpURLConnection
+                conn.requestMethod = "POST"
+                conn.connectTimeout = 15000
+                conn.readTimeout = 45000
+                conn.doOutput = true
+                conn.setRequestProperty("Content-Type", "application/json")
+                conn.setRequestProperty("User-Agent", UA)
+                conn.setRequestProperty("Accept", "application/json")
+                conn.setRequestProperty("x-toma-key", APP_KEY)
+                conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                val code = conn.responseCode
+                if (code in 200..299) {
+                    val sb = StringBuilder()
+                    BufferedReader(conn.inputStream.reader(Charsets.UTF_8)).use { r ->
+                        var line = r.readLine()
+                        while (line != null) {
+                            sb.append(line)
+                            line = r.readLine()
+                        }
+                    }
+                    text = JSONObject(sb.toString()).optString("text", "").trim()
+                } else {
+                    why = "http " + code
+                }
+            } catch (t: Throwable) {
+                why = t.javaClass.simpleName
+            }
+            val got = text
+            val err = why
+            val ms = System.currentTimeMillis() - started
+            main.post {
+                if (isFinishing || isDestroyed || seq != micSeq) return@post
+                transcribing = false
+                micMsg(null)
+                if (got.isNotEmpty()) {
+                    val base = if (input.text.isNullOrEmpty()) "" else input.text.toString().trimEnd() + " "
+                    input.setText(base + got)
+                    input.setSelection(input.text.length)
+                    Log.i("TOMA_MIC", "whisper chars=" + got.length + " ms=" + ms + " text=" + got.take(80))
+                } else {
+                    Log.i("TOMA_MIC", "stt failed: " + err + " ms=" + ms)
+                    micMsg(if (err == "http 401" || err.startsWith("http 4")) "المايك مش شغال دلوقتي — اكتب كلامك" else "النت مش راضي يوصل — اكتب كلامك")
+                    main.postDelayed({ micMsg(null) }, 2500)
+                }
+            }
+        }.start()
     }
 
     // ---------------------------------------------------------------- a picture to read
@@ -1800,6 +2106,16 @@ class MainActivity : Activity() {
 
     // ---------------------------------------------------------------- debug harness
 
+    private fun findSayPill(v: View): TextView? {
+        if (v is TextView && v.tag == "say") return v
+        if (v is android.view.ViewGroup) {
+            for (i in 0 until v.childCount) {
+                findSayPill(v.getChildAt(i))?.let { return it }
+            }
+        }
+        return null
+    }
+
     private fun applySnap(s: String) {
         when (s) {
             "home-sleepy" -> homeState("sleepy")
@@ -1813,6 +2129,32 @@ class MainActivity : Activity() {
                 openChat(null)
                 bandState("work", 0)
                 Log.i("TOMA_THINK", "thinking clip shown")
+            }
+            // harness: a stored reply bubble, then the same tap he makes on «اسمع»
+            "say-test" -> {
+                openChat(null)
+                chat.addBubble("أهلاً يا تامر، أنا تومة. ده صوتي الجديد، قولي عجبك ولا لأ.", false, animate = false, say = true)
+                main.postDelayed({
+                    val pill = findSayPill(chat)
+                    if (pill != null) {
+                        Log.i("TOMA_SAY", "harness taps the pill")
+                        pill.performClick()
+                    } else Log.w("TOMA_SAY", "harness found no pill")
+                }, 900)
+            }
+            // harness: push a WAV through the same upload the mic uses, without a real mic
+            "mic-wav" -> {
+                val f = java.io.File(filesDir, "harness_clip.wav")
+                if (!f.exists()) {
+                    Log.w("TOMA_MIC", "harness clip missing at " + f.absolutePath)
+                } else {
+                    micHome = false
+                    openChat(null)
+                    main.postDelayed({
+                        Log.i("TOMA_MIC", "harness uploads " + f.length() + " bytes")
+                        uploadClip(f.readBytes())
+                    }, 600)
+                }
             }
             "off" -> showOffline()
             "alarm" -> openAlarm()

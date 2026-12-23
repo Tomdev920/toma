@@ -290,6 +290,7 @@ fun dock(
 fun sayButton(ctx: Context, onClick: (TextView) -> Unit): TextView {
     val b = TextView(ctx)
     b.text = "اسمع"
+    b.tag = "say"
     b.cssText(10f, 400, C.SAY_TEXT, lineHeight = 1.2f)
     b.setPadding(dpi(8f), dpi(3f), dpi(8f), dpi(3f))
     b.background = RRDrawable(0xB3FFFFFF.toInt(), radii4(dp(99f)), 0x1F1C1B17, dp(1f))
