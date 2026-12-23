@@ -58,8 +58,10 @@ adb logcat -c || true
 adb shell 'am start -n com.tomdev920.toma/.MainActivity --es snap say-test' || true
 sleep 2
 adb exec-out screencap -p > out/A1-say-fetching.png || true
-sleep 9
+sleep 2
 adb exec-out screencap -p > out/A2-say-playing.png || true
+sleep 7
+adb exec-out screencap -p > out/A3-say-done.png || true
 adb logcat -d -s TOMA_SAY -v time > out/A-say.txt || true
 echo "=== A SAY"; cat out/A-say.txt || true
 
@@ -101,6 +103,8 @@ adb logcat -c || true
 adb shell 'am start -n com.tomdev920.toma/.MainActivity --es snap mic-notice' || true
 sleep 4
 adb exec-out screencap -p > out/D-notice.png || true
+adb shell input keyevent KEYCODE_BACK || true
+sleep 1
 
 # ---------------------------------------------------------------- E. no network
 # The pill must fall back to the phone's engine and say so, not go silent.
@@ -119,7 +123,7 @@ adb shell svc wifi enable || true
 adb shell 'am start -n com.tomdev920.toma/.MainActivity --es ask "قولي حاجة قصيرة" ' || true
 sleep 20
 adb exec-out screencap -p > out/F-typed-chat.png || true
-adb logcat -d -s TOMA TOMA_REPLY -v time > out/F-chat.txt || true
+adb logcat -d -s TOMA TOMA_REPLY TOMA_SAY TOMA_MIC -v time > out/F-chat.txt || true
 
 adb logcat -d -b crash -v time > out/crash.txt || true
 ls -l out
