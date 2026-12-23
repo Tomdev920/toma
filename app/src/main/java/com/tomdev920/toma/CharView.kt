@@ -41,9 +41,10 @@ object Clips {
         "sleepy" to ClipMeta(576, 1008, 44, 215, 486, 552, 0.4983f, 0.5407f, 0.2431f),
         "work" to ClipMeta(576, 1008, 84, 224, 434, 540, 0.5234f, 0.5109f, 0.2440f),
         "wave" to ClipMeta(578, 1008, 60, 191, 454, 576, 0.4968f, 0.5417f, 0.2427f),
-        // the thinking and angry clips keep their whole frame, so the crop is the identity rect
-        "think" to ClipMeta(492, 456, 0, 0, 492, 456, 0.5183f, 0.8026f, 0.1020f),
-        "angry" to ClipMeta(492, 456, 0, 0, 492, 456, 0.4985f, 0.8421f, 0.1053f)
+        // think and angry keep the page's 656x608 frame; the crop is the union alpha box of
+        // each clip, in frame pixels, so the drawn box is the figure and not the empty frame
+        "think" to ClipMeta(656, 608, 129, 53, 421, 497, 0.5183f, 0.8026f, 0.1020f),
+        "angry" to ClipMeta(656, 608, 124, 28, 407, 525, 0.4985f, 0.8421f, 0.1053f)
     )
 
     /** The stills are cropped tight to the figure, so each needs its own upscale factor. */
