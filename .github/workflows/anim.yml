@@ -97,7 +97,8 @@ jobs:
               print("NO_EDIT"); sys.exit(2)
           e = eds[0]
           x1, y1, x2, y2 = box(e)
-          print("EDIT", (x1 + x2) // 2, (y1 + y2) // 2)
+          print("EDIT", (x1 + x2) // 2, (y1 + y2) // 2, "bounds=%d,%d,%d,%d" % (x1, y1, x2, y2))
+          print("FIELD_TEXT", (e.get("text") or "").strip()[:80])
           cands = []
           for n in nodes:
               if n.get("clickable") != "true":
@@ -107,11 +108,13 @@ jobs:
                   continue
               bx1, by1, bx2, by2 = b
               cy = (by1 + by2) // 2
-              if (y1 - 30) <= cy <= (y2 + 30) and bx1 >= (x2 - 30) and (bx2 - bx1) <= 220:
-                  cands.append((bx1, b))
+              if (y1 - 40) <= cy <= (y2 + 40) and bx1 >= (x2 - 40) and (bx2 - bx1) <= 220:
+                  cands.append((bx1, b, n.get("class", "")))
+          for c in sorted(cands):
+              print("CAND", c[2], c[1])
           if cands:
               cands.sort()
-              b = cands[0][1]
+              b = cands[-1][1]
               print("SEND", (b[0] + b[2]) // 2, (b[1] + b[3]) // 2)
           else:
               print("SEND_NONE")
@@ -119,13 +122,21 @@ jobs:
 
           dump_ui() { for k in 1 2 3; do adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 && break; sleep 2; done; adb pull /sdcard/ui.xml "$1" >/dev/null 2>&1 || true; }
           cap() { pre=$1; n=$2; d=$3; i=0; while [ $i -lt "$n" ]; do f=$(printf "out/frames/%s-%03d.png" "$pre" "$i"); t0=$(date +%s%3N); adb exec-out screencap -p > "$f" 2>/dev/null || true; t1=$(date +%s%3N); echo "$pre $i $t0 $t1 $(stat -c%s "$f" 2>/dev/null)" >> out/frames/index.txt; i=$((i+1)); if [ "$d" != "0" ]; then sleep "$d"; fi; done; }
+          resumed() { adb shell dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity" | head -1; }
+          front_ok() { case "$(resumed)" in *tomdev920.toma*) return 0;; *) return 1;; esac; }
 
+          # ---- launch and wait for OUR activity, then let the 4.8s intro finish on its own
           adb logcat -c || true
-          adb shell am start -n com.tomdev920.toma/.MainActivity
-          sleep 3
-          adb shell input keyevent 4 || true
-          sleep 5
-          adb exec-out screencap -p > out/00-launch.png
+          adb shell am start -n com.tomdev920.toma/.MainActivity || true
+          for i in $(seq 1 20); do front_ok && break; sleep 2; done
+          resumed | tee out/resumed.txt
+          sleep 8
+          adb exec-out screencap -p > out/00-home.png
+          adb shell pidof com.tomdev920.toma | tee out/pid.txt
+          adb logcat -d -b crash -v time > out/crash.txt || true
+          tail -5 out/crash.txt
+
+          # ---- find the input dock
           dump_ui out/ui-home.xml
           python3 /tmp/ui.py out/ui-home.xml > /tmp/coords.txt 2>&1 || true
           cat /tmp/coords.txt
@@ -145,27 +156,28 @@ jobs:
           echo "coords EDIT=$EX,$EY SEND=$SX,$SY" | tee out/coords.txt
 
           # ---- 0. idle: the sleepy clip loops with nobody touching anything
-          cap base 6 0.2
+          cap base 8 0.1
 
           # ---- 1. a message that makes TOMA draw
+          adb logcat -v time > out/logcat-live.txt &
+          LOGPID=$!
           adb logcat -c || true
           [ -n "$EX" ] && adb shell input tap "$EX" "$EY"
           sleep 2
           adb shell am broadcast -a ADB_INPUT_B64 --es msg "2KfYsdiz2YXZhNmKINit2KfYrNip" > /dev/null
           sleep 2
           adb exec-out screencap -p > out/01-typed.png
+          dump_ui out/ui-typed.xml
+          python3 /tmp/ui.py out/ui-typed.xml > out/ui-typed.txt 2>&1 || true
+          cat out/ui-typed.txt
           adb shell input tap "$SX" "$SY"
-          adb shell screenrecord --size 720x1600 --bit-rate 6000000 --time-limit 60 /sdcard/draw.mp4 &
-          SR=$!
-          cap draw 60 0
-          sleep 2
+          cap draw 110 0
           adb logcat -d -s TOMA_DRAW TOMA_CHAR TOMA_ANGRY TOMA_IMG -v time > out/draw-log.txt || true
-          tail -12 out/draw-log.txt
-          wait $SR || true
-          adb pull /sdcard/draw.mp4 out/draw.mp4 || true
-          sleep 8
+          grep -E "TOMA_DRAW|painting" out/draw-log.txt | tail -6
+          sleep 10
           cap afterdraw 3 4
           adb logcat -d -s TOMA_DRAW TOMA_CHAR TOMA_IMG -v time > out/draw-log2.txt || true
+          kill $LOGPID 2>/dev/null || true
 
           # ---- 2. an insult: the angry clip, the flash
           adb logcat -c || true
@@ -175,14 +187,10 @@ jobs:
           sleep 2
           adb exec-out screencap -p > out/02-insult-typed.png
           adb shell input tap "$SX" "$SY"
-          adb shell screenrecord --size 720x1600 --bit-rate 6000000 --time-limit 25 /sdcard/angry.mp4 &
-          SA=$!
-          cap angry 30 0
-          wait $SA || true
-          adb pull /sdcard/angry.mp4 out/angry.mp4 || true
+          cap angry 60 0
           sleep 3
           cap angrytail 3 4
-          adb logcat -d -s TOMA_ANGRY TOMA_CHAR TOMA_DRAW TOMA -v time > out/angry-log.txt || true
+          adb logcat -d -s TOMA_ANGRY TOMA_CHAR TOMA_DRAW -v time > out/angry-log.txt || true
           tail -20 out/angry-log.txt
           adb exec-out screencap -p > out/99-final.png
           adb shell dumpsys package com.tomdev920.toma | grep -E "versionName=|versionCode=" | head -4 | tee out/apk-version-after.txt
