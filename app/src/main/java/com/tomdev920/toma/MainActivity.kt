@@ -1388,8 +1388,9 @@ class MainActivity : Activity() {
 
     /** One voice at a time: a new pill silences the one before it. */
     fun speakOrStop(text: String, pill: TextView) {
-        val busy = (player != null && player!!.isPlaying) || tts?.isSpeaking == true || pendingSay != null
-        if (sayPill === pill && busy) {
+        // the same pill is always the stop: it is either playing, still fetching, or
+        // waiting on the phone's engine to start
+        if (sayPill === pill) {
             stopSpeaking()
             return
         }
