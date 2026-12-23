@@ -1,0 +1,196 @@
+name: anim
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  anim:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Host libraries the emulator links against
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libpulse0 libgl1 libglu1-mesa libnss3 libxcursor1 libxdamage1 libxrandr2 libxi6 libxinerama1 libxcomposite1 libasound2t64 2>/dev/null \
+            || sudo apt-get install -y -qq libpulse0 libgl1 libglu1-mesa libnss3 libxcursor1 libxdamage1 libxrandr2 libxi6 libxinerama1 libxcomposite1 libasound2
+          ls -l /dev/kvm || echo "no /dev/kvm"
+
+      - name: Create an Android 10 (API 29) AVD
+        run: |
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          TOOLS=$(dirname "$(find "$ANDROID_HOME" -name sdkmanager -type f | head -1)")
+          export PATH="$TOOLS:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager --install "platform-tools" "system-images;android-29;default;x86_64" > /dev/null
+          echo no | avdmanager create avd --force -n t29 --package "system-images;android-29;default;x86_64" --device pixel_2
+
+      - name: Frames of the running clips on the shipped 3.58 APK
+        timeout-minutes: 30
+        run: |
+          set -x
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p out/frames
+          if [ ! -e /dev/kvm ]; then echo "NO KVM ON THIS RUNNER - retry"; exit 1; fi
+          sudo chmod 666 /dev/kvm
+          $ANDROID_HOME/emulator/emulator -avd t29 -no-window -no-audio -no-boot-anim -no-snapshot \
+            -gpu swiftshader_indirect -memory 2048 -accel on \
+            -camera-back none -camera-front none > /tmp/emu.log 2>&1 &
+          sleep 25
+          adb start-server
+          timeout 120 adb wait-for-device || true
+          ok=0
+          for i in $(seq 1 90); do
+            b=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')
+            if [ "$b" = "1" ]; then ok=1; echo "booted after $((i*5))s"; break; fi
+            sleep 5
+          done
+          if [ "$ok" != "1" ]; then echo "NEVER BOOTED"; tail -30 /tmp/emu.log; exit 1; fi
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          adb shell settings put system screen_off_timeout 3600000 || true
+          adb shell svc power stayon true || true
+          adb shell wm size 720x1600 || true
+          adb shell wm density 320 || true
+          echo "=== sdk $(adb shell getprop ro.build.version.sdk | tr -d '\r')"
+
+          # ---- the exact published build, byte for byte
+          for attempt in 1 2 3 4 5; do
+            curl -sSL -o /tmp/rel.apk "https://github.com/Tomdev920/toma/releases/download/apk-latest/app-release.apk" || true
+            sz=$(stat -c%s /tmp/rel.apk 2>/dev/null || echo 0)
+            echo "download attempt $attempt: $sz bytes"
+            if [ "$sz" -gt 5000000 ]; then break; fi
+            sleep 15
+          done
+          sha256sum /tmp/rel.apk | tee out/apk-sha256.txt
+          stat -c%s /tmp/rel.apk | tee out/apk-bytes.txt
+          adb install -r /tmp/rel.apk || adb install -r -t /tmp/rel.apk || echo "INSTALL FAILED"
+          adb shell dumpsys package com.tomdev920.toma | grep -E "versionName=|versionCode=|lastUpdateTime" | head -6 | tee out/apk-version.txt
+
+          # ---- a keyboard that can type Arabic over adb (input text is ascii-only)
+          curl -sSL -o /tmp/adbkb.apk "https://github.com/senzhk/ADBKeyBoard/raw/master/ADBKeyboard.apk" || true
+          stat -c%s /tmp/adbkb.apk || true
+          adb install -r /tmp/adbkb.apk || echo "ADBKEYBOARD INSTALL FAILED"
+          adb shell ime enable com.android.adbkeyboard/.AdbIME || true
+          adb shell ime set com.android.adbkeyboard/.AdbIME || true
+          adb shell settings get secure default_input_method | tee out/ime.txt
+
+          cat > /tmp/ui.py <<'PY'
+          import re, sys, xml.etree.ElementTree as ET
+          def box(n):
+              m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", n.get("bounds", ""))
+              return tuple(map(int, m.groups())) if m else None
+          try:
+              t = ET.parse(sys.argv[1])
+          except Exception as e:
+              print("PARSE_FAIL", e); sys.exit(1)
+          nodes = list(t.iter("node"))
+          eds = [n for n in nodes if n.get("class", "").endswith("EditText") and box(n)]
+          if not eds:
+              print("NO_EDIT"); sys.exit(2)
+          e = eds[0]
+          x1, y1, x2, y2 = box(e)
+          print("EDIT", (x1 + x2) // 2, (y1 + y2) // 2)
+          cands = []
+          for n in nodes:
+              if n.get("clickable") != "true":
+                  continue
+              b = box(n)
+              if not b:
+                  continue
+              bx1, by1, bx2, by2 = b
+              cy = (by1 + by2) // 2
+              if (y1 - 30) <= cy <= (y2 + 30) and bx1 >= (x2 - 30) and (bx2 - bx1) <= 220:
+                  cands.append((bx1, b))
+          if cands:
+              cands.sort()
+              b = cands[0][1]
+              print("SEND", (b[0] + b[2]) // 2, (b[1] + b[3]) // 2)
+          else:
+              print("SEND_NONE")
+          PY
+
+          dump_ui() { for k in 1 2 3; do adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 && break; sleep 2; done; adb pull /sdcard/ui.xml "$1" >/dev/null 2>&1 || true; }
+          cap() { pre=$1; n=$2; d=$3; i=0; while [ $i -lt "$n" ]; do f=$(printf "out/frames/%s-%03d.png" "$pre" "$i"); t0=$(date +%s%3N); adb exec-out screencap -p > "$f" 2>/dev/null || true; t1=$(date +%s%3N); echo "$pre $i $t0 $t1 $(stat -c%s "$f" 2>/dev/null)" >> out/frames/index.txt; i=$((i+1)); if [ "$d" != "0" ]; then sleep "$d"; fi; done; }
+
+          adb logcat -c || true
+          adb shell am start -n com.tomdev920.toma/.MainActivity
+          sleep 3
+          adb shell input keyevent 4 || true
+          sleep 5
+          adb exec-out screencap -p > out/00-launch.png
+          dump_ui out/ui-home.xml
+          python3 /tmp/ui.py out/ui-home.xml > /tmp/coords.txt 2>&1 || true
+          cat /tmp/coords.txt
+          if ! grep -q '^EDIT' /tmp/coords.txt; then
+            adb shell input tap 360 1380 || true
+            sleep 5
+            dump_ui out/ui-chat.xml
+            python3 /tmp/ui.py out/ui-chat.xml > /tmp/coords.txt 2>&1 || true
+            cat /tmp/coords.txt
+          fi
+          EX=$(awk '/^EDIT/{print $2; exit}' /tmp/coords.txt)
+          EY=$(awk '/^EDIT/{print $3; exit}' /tmp/coords.txt)
+          SX=$(awk '/^SEND /{print $2; exit}' /tmp/coords.txt)
+          SY=$(awk '/^SEND /{print $3; exit}' /tmp/coords.txt)
+          [ -z "$SX" ] && SX=656
+          [ -z "$SY" ] && SY=$EY
+          echo "coords EDIT=$EX,$EY SEND=$SX,$SY" | tee out/coords.txt
+
+          # ---- 0. idle: the sleepy clip loops with nobody touching anything
+          cap base 6 0.2
+
+          # ---- 1. a message that makes TOMA draw
+          adb logcat -c || true
+          [ -n "$EX" ] && adb shell input tap "$EX" "$EY"
+          sleep 2
+          adb shell am broadcast -a ADB_INPUT_B64 --es msg "2KfYsdiz2YXZhNmKINit2KfYrNip" > /dev/null
+          sleep 2
+          adb exec-out screencap -p > out/01-typed.png
+          adb shell input tap "$SX" "$SY"
+          adb shell screenrecord --size 720x1600 --bit-rate 6000000 --time-limit 60 /sdcard/draw.mp4 &
+          SR=$!
+          cap draw 60 0
+          sleep 2
+          adb logcat -d -s TOMA_DRAW TOMA_CHAR TOMA_ANGRY TOMA_IMG -v time > out/draw-log.txt || true
+          tail -12 out/draw-log.txt
+          wait $SR || true
+          adb pull /sdcard/draw.mp4 out/draw.mp4 || true
+          sleep 8
+          cap afterdraw 3 4
+          adb logcat -d -s TOMA_DRAW TOMA_CHAR TOMA_IMG -v time > out/draw-log2.txt || true
+
+          # ---- 2. an insult: the angry clip, the flash
+          adb logcat -c || true
+          [ -n "$EX" ] && adb shell input tap "$EX" "$EY"
+          sleep 2
+          adb shell am broadcast -a ADB_INPUT_B64 --es msg "2KfZhtiqINi62KjZig==" > /dev/null
+          sleep 2
+          adb exec-out screencap -p > out/02-insult-typed.png
+          adb shell input tap "$SX" "$SY"
+          adb shell screenrecord --size 720x1600 --bit-rate 6000000 --time-limit 25 /sdcard/angry.mp4 &
+          SA=$!
+          cap angry 30 0
+          wait $SA || true
+          adb pull /sdcard/angry.mp4 out/angry.mp4 || true
+          sleep 3
+          cap angrytail 3 4
+          adb logcat -d -s TOMA_ANGRY TOMA_CHAR TOMA_DRAW TOMA -v time > out/angry-log.txt || true
+          tail -20 out/angry-log.txt
+          adb exec-out screencap -p > out/99-final.png
+          adb shell dumpsys package com.tomdev920.toma | grep -E "versionName=|versionCode=" | head -4 | tee out/apk-version-after.txt
+          ls -l out | head -30
+          wc -l out/frames/index.txt
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: anim29
+          path: out/
