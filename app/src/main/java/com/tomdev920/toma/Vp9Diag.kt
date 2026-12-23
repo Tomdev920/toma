@@ -53,7 +53,7 @@ object Vp9Diag {
             Log.i(TAG, "extractor " + asset + " tracks=" + ex.trackCount)
             for (i in 0 until ex.trackCount) {
                 val f = ex.getTrackFormat(i)
-                Log.i(TAG, "  track" + i + " keys=" + f.keySet().joinToString(",") + " :: " + f)
+                Log.i(TAG, "  track" + i + " :: " + f)
             }
         } catch (t: Throwable) {
             Log.w(TAG, "extractor " + asset + " failed: " + t.javaClass.simpleName + ": " + t.message)
@@ -105,7 +105,7 @@ object Vp9Diag {
                 when (val outIdx = codec.dequeueOutputBuffer(info, 10000)) {
                     MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                         val of = codec.outputFormat
-                        Log.i(TAG, "output format keys=" + of.keySet().joinToString(",") + " :: " + of)
+                        Log.i(TAG, "output format :: " + of)
                     }
                     MediaCodec.INFO_TRY_AGAIN_LATER -> {}
                     else -> if (outIdx >= 0) {
