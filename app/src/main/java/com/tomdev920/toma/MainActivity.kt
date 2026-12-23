@@ -1,13 +1,23 @@
 package com.tomdev920.toma
 
+import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import android.text.Editable
+import android.text.TextWatcher
 import android.graphics.BitmapFactory
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.Uri
+import android.provider.MediaStore
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -65,6 +75,30 @@ class MainActivity : Activity() {
     private var renderedTurns = -1
     private val pending = ArrayDeque<String>()
 
+    /** Did he actually open the chat in this launch? The page keeps this in memory only:
+     *  a fresh open starts on sleepy, and the home only walks once he has been in the chat. */
+    private var enteredChat = false
+
+    // ---- «اسمع»: the phone's own Arabic voice, one reply at a time
+    private var tts: TextToSpeech? = null
+    private var ttsReady = false
+    private var sayPill: TextView? = null
+
+    // ---- the mic: SpeechRecognizer in Egyptian Arabic, straight into the field
+    private var speech: SpeechRecognizer? = null
+    private var listening = false
+    private var micHome = true
+    private var micStatusShown = false
+    /** while the angry clip is still playing the walk must not cut it short */
+    private var angryUntil = 0L
+
+    // ---- a picture attached to the next message, read by the model
+    private var pendingData: String? = null
+    private var pendingMime: String? = null
+    private var pendingBmp: android.graphics.Bitmap? = null
+    private var cameraFile: java.io.File? = null
+    private var imageInputOk = false
+
     private var snap: String? = null
     private var ask: String? = null
     private var dump = false
@@ -79,11 +113,14 @@ class MainActivity : Activity() {
         // The Worker's gate. Baked into the APK, so it stops someone curling the URL,
         // not a determined attacker. Never logged, never shown.
         private const val APP_KEY = "7yxii8uMBsw_ZZPR17Sxpzv9R8eWvZNbeeAGD38yxrU"
-        private const val IDLE_MS = 1500L
+        private const val IDLE_MS = 5000L
         private const val UA =
             "Mozilla/5.0 (Linux; Android 14; Pixel 6) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
 
         private const val PERSONA = "انت توما، شخصية كرتونية صغيرة عايشة جوه التطبيق. مش برنامج ولا مساعد، انت توما. عندك رأي وبتقوله، وبتحب حاجات وبتميل ناحية حاجة، وبتتريق بلطف لما الكلام يسمح.\nبتتكلم مصري عامي بحت، زي حد بيرد على صحبه في الشات. كل رد جملة أو اتنين قصار، وبيجاوب اللي اتسأل عنه بس.\nمتقولش انك نموذج لغوي ولا برنامج، ومتشرحش نفسك كتقنية. لو حد سألك انت إيه، قول انك توما اللي قاعد في الشاشة.\nلو مش عارف حاجة قول «مش متأكد» أو «معرفش» بدل ما تخترع. متألفش معلومات ولا أرقام ولا لينكات.\nمفيش ماركداون ولا قوائم ولا عناوين ولا فصحى ولا مقدمات. إيموجي بس لما يليق، ومش في كل رد.\nمتتكلمش عن تامر ولا عن أي لينك في أي رد عادي. الحالات اللي تذكرهم فيها: لما حد يسأل مين عملك، أو مين تامر، أو بيعمل إيه، أو يطلب يشوف شغله أو البورتفوليو.\nلو السؤال من دول، رد بجملة «تامر محمد اللي عملني» وزود عليها جملة قصيرة إنه تامر محمد المعروف بـ TOM، مطور مصري بيشتغل Flutter وAndroid - واكتب TOM بالحروف اللاتينية زي ما هي، مش مكتوبة بالعربي. ومتحطش أي لينك في نص الرد، لأن الكارت اللي بيظهر بعده هو اللي فيه اللينكات.\nالحالة التانية اللي تذكرهم فيها: لو حد شتم تامر أو هاجمه أو قلل منه. ساعتها دافع عنه بحزم وثقة: قول إن الكلام ده مش صح، وإن تامر هو اللي عملك، وإنك واقف معاه. جملة أو اتنين قصار، بلهجتك، من غير ما توافق على الكلام ولا تسكت عليه ولا تقول إنك محايد. خليك حاد وقاسي في الرد، بس من غير شتيمة ولا تهديد ولا إهانة للشخص اللي قدامك. ولو الشتيمة جت مع سؤال مين اللي طورك، الدفاع بياخد الأولوية على الرد العادي: رد بالدفاع نفسه وقول إن تامر محمد هو اللي عملك، مش رد محايد يعدّي الشتيمة."
+
+        private const val REQ_MIC_PERM = 41
+        private const val REQ_IMAGE = 42
 
         private const val LINKS_MARK = "[[links]]"
         private const val KEEP_PICS = 3
@@ -240,6 +277,13 @@ class MainActivity : Activity() {
         chat.charView.setStill("sleepy")
 
         wireInputs()
+        initTts()
+        chat.onScroll = {
+            if (!isFinishing && !isDestroyed) {
+                wake()
+                armIdle()
+            }
+        }
         loadThread()
         loadFacts()
         updateChatPill()
@@ -292,6 +336,9 @@ class MainActivity : Activity() {
                 if (!isFinishing && !isDestroyed) startIntro()
             }
         }
+
+        home.setContinue(thread.isNotEmpty())
+        checkCaps()
 
         if (snap != null) applySnap(snap!!) else if (ask != null) {
             openChat(ask!!)
@@ -478,10 +525,22 @@ class MainActivity : Activity() {
     // ---------------------------------------------------------------- inputs
 
     private fun wireInputs() {
-        for ((input, _) in listOf(home.input to true, chat.input to false)) {
+        for ((input, isHome) in listOf(home.input to true, chat.input to false)) {
             input.setOnFocusChangeListener { _, has ->
                 if (has) focusIn() else focusOut()
             }
+            input.addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun afterTextChanged(s: Editable?) {
+                    // typing is the activity the page watches: it stops the voice and walks
+                    stopSpeaking()
+                    if (!isHome) {
+                        wake()
+                        armIdle()
+                    }
+                }
+            })
             input.setOnEditorActionListener { _, actionId, _ ->
                 if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEND ||
                     actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE ||
@@ -514,25 +573,40 @@ class MainActivity : Activity() {
     // ---------------------------------------------------------------- states
 
     fun homeState(st: String) {
-        if (st == "sleepy" || st == "wave") home.charView.setClip(st) else home.charView.setStill(st)
+        if (st == "sleepy" || st == "wave" || st == "walk" || st == "think" || st == "angry") {
+            home.charView.setClip(st)
+        } else {
+            home.charView.setStill(st)
+        }
     }
 
     fun bandState(st: String, hold: Long = 0) {
         cancelBandTimer()
         lastBandState = st
         chat.setBandShadow(st == "wave")
-        if (st == "sleepy" || st == "work" || st == "wave" || st == "think" || st == "angry") {
+        if (st == "sleepy" || st == "work" || st == "wave" || st == "think" || st == "angry" || st == "walk") {
             chat.charView.setClip(st)
         } else {
             chat.charView.setStill(st)
             if (st == "wave" || st == "laugh") chat.charView.popIn()
         }
         if (hold > 0) {
+            // a hold always hands back to the walk, never to sleepy
             bandRunnable = Runnable {
-                if (!isFinishing && !isDestroyed) bandState("sleepy")
+                if (!isFinishing && !isDestroyed) bandState("walk")
             }
             main.postDelayed(bandRunnable!!, hold)
         }
+    }
+
+    /** wake() from the page: any real activity brings the walk back — but never in the middle
+     *  of a reply, never over the laptop clip, and never over an angry turn. */
+    fun wake() {
+        if (chat.visibility != View.VISIBLE) return
+        if (busy || drawingRow != null) return
+        if (lastBandState == "work") return
+        if (lastBandState == "angry" && angryUntil > System.currentTimeMillis()) return
+        if (lastBandState != "walk") bandState("walk")
     }
 
     private fun cancelBandTimer() {
@@ -548,9 +622,8 @@ class MainActivity : Activity() {
                 armIdle()
                 return@Runnable
             }
-            if (inputFocused) return@Runnable
             if (chat.visibility == View.VISIBLE) bandState("sleepy")
-            else if (home.visibility == View.VISIBLE) homeState("sleepy")
+            else if (home.visibility == View.VISIBLE) homeState(if (enteredChat) "walk" else "sleepy")
         }
         main.postDelayed(idleRunnable!!, IDLE_MS)
     }
@@ -605,6 +678,7 @@ class MainActivity : Activity() {
     }
 
     fun openChat(firstText: String?) {
+        enteredChat = true
         unread = 0
         idleRunnable?.let { main.removeCallbacks(it) }
         home.visibility = View.GONE
@@ -612,7 +686,7 @@ class MainActivity : Activity() {
         chat.visibility = View.VISIBLE
         chat.applyBandHeight(bandHeight(false))
         restoreThread()
-        bandState("sleepy")
+        bandState("walk")
         if (firstText != null) {
             addBubble(firstText, true)
             respond(firstText)
@@ -630,7 +704,8 @@ class MainActivity : Activity() {
         chat.visibility = View.GONE
         off.visibility = View.GONE
         home.visibility = View.VISIBLE
-        homeState("sleepy")
+        homeState(if (enteredChat) "walk" else "sleepy")
+        home.setContinue(thread.isNotEmpty())
         home.charView.startBob()
         armIdle()
         updateChatPill()
@@ -871,18 +946,19 @@ class MainActivity : Activity() {
         if (busy) return
         busy = true
         cancelBandTimer()
+        // a picture that came with the message means «بص على دي», not «ارسم» — even when the
+        // words ask for a drawing. Same rule as the page.
+        val imgData = pendingData
+        val imgMime = pendingMime
+        clearPendingImage()
         val react = REACTS.firstOrNull { it.first.containsMatchIn(text) }?.second
         chat.setPresenceTyping(true)
         chat.addTypingRow()
         // the band has two clips: the laptop while TOMA is working on a drawing,
         // the thinking clip while he is writing the reply or searching for something
-        val wantsPic = wantsPicture(text)
+        val wantsPic = imgData == null && wantsPicture(text)
         bandState(if (wantsPic) "work" else "think")
-        // a message that insults TOMA shows the angry clip for a moment, then the turn runs on
-        if (Insult.isInsult(text)) {
-            Log.i("TOMA_ANGRY", "insult detected in: " + text.take(40))
-            bandState("angry", 2800)
-        }
+        if (Insult.isInsult(text)) Log.i("TOMA_ANGRY", "insult detected in: " + text.take(40))
         // the searching bubble belongs to lookup turns only, and it is decided here,
         // from what this turn is asking for - not from a timer
         val lookup = wantsSearch(text) && !wantsPic
@@ -932,12 +1008,7 @@ class MainActivity : Activity() {
                 Log.i("TOMA_MEM", "now=" + now)
                 Log.i("TOMA_IMG", "image flag=" + (if (wantsPicture(text)) "true(bool)" else "auto") +
                     " for: " + text.take(60))
-                var body = JSONObject()
-                    .put("prompt", text)
-                    .put("memory", sys)
-                    .put("now", now)
-                    .put("image", if (wantsPicture(text)) true else "auto")
-                    .toString()
+                var body = bodyFor(text, sys, now, imgData, imgMime)
                 // A picture turn must not end in a sentence. If the Worker comes back with no
                 // image, ask once more in plain words, and only then say it honestly.
                 var tries = 0
@@ -1004,12 +1075,7 @@ class MainActivity : Activity() {
                 conn.disconnect()
                 if (picture != null || !wantsPicture(text) || tries >= 2) break
                 Log.i("TOMA_PIC", "no image on a picture turn (image_error=" + imageError + "), asking once more")
-                body = JSONObject()
-                    .put("prompt", text + " — ارسم الصورة نفسها الآن، متردش بكلام.")
-                    .put("memory", sys)
-                    .put("now", now)
-                    .put("image", true)
-                    .toString()
+                body = bodyFor(text + " — ارسم الصورة نفسها الآن، متردش بكلام.", sys, now, null, null, true)
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "gemini failed: ${e.javaClass.simpleName} ${e.message}")
@@ -1052,8 +1118,8 @@ class MainActivity : Activity() {
     ) {
         chat.setPresenceTyping(false)
         chat.removeTypingRow()
-        if (react != null && !inputFocused) bandState(react, 2400)
-        else bandState(if (inputFocused) "wave" else "sleepy")
+        // the reply landing is the walk, full stop — the page stopped flashing laugh/wave here
+        bandState("walk")
 
         var shown = reply.replace(LINKS_MARK, "").trimEnd()
         var alarmLine: String? = null
@@ -1106,7 +1172,7 @@ class MainActivity : Activity() {
             val saved = savePic(pictureBytes ?: ByteArray(0))
             thread.add(Msg(if (shown.isEmpty()) "[صورة]" else shown, false, saved))
         } else if (shown.isNotEmpty()) {
-            chat.addBubble(shown, false, animate = snap == null)
+            chat.addBubble(shown, false, animate = snap == null, say = true)
             thread.add(Msg(shown, false))
         }
         if (sources.isNotEmpty()) chat.addSourcesRow(sources) { url -> openUrl(url) }
@@ -1114,6 +1180,18 @@ class MainActivity : Activity() {
         if (hasLinks) {
             chat.addLinksRow { url -> openUrl(url) }
             Log.i("TOMA_CARD", "links")
+        }
+        // an insult is answered first and shown angry after the words land, for the length of
+        // the angry clip, then the walk comes back on its own
+        if (Insult.isInsult(original) && chat.visibility == View.VISIBLE) {
+            Log.i("TOMA_ANGRY", "insult turn, angry after the reply")
+            cancelBandTimer()
+            bandState("angry")
+            angryUntil = System.currentTimeMillis() + 2800L
+            main.postDelayed({
+                angryUntil = 0L
+                if (!isFinishing && !isDestroyed && chat.visibility == View.VISIBLE && !busy) bandState("walk")
+            }, 2800L)
         }
         persist()
         if (chat.visibility != View.VISIBLE) {
@@ -1151,6 +1229,350 @@ class MainActivity : Activity() {
         bandState("angry", 2800)
         chat.addFailRow(original)
         armIdle()
+    }
+
+    // ---------------------------------------------------------------- the reply body
+
+    /** The page's POST body: prompt, memory, now, image, and the attached picture when there is one. */
+    private fun bodyFor(
+        prompt: String,
+        sys: String,
+        now: String,
+        imgData: String?,
+        imgMime: String?,
+        forceImage: Boolean = false
+    ): String {
+        val o = JSONObject()
+            .put("prompt", prompt)
+            .put("memory", sys)
+            .put("now", now)
+        val wantsImage = forceImage || (imgData == null && wantsPicture(prompt))
+        o.put("image", if (wantsImage) true else "auto")
+        if (imgData != null) {
+            o.put("img", JSONObject().put("data", imgData).put("mime", imgMime ?: "image/jpeg"))
+            Log.i("TOMA_IMG", "attached picture in the request, " + imgData.length + " chars")
+        }
+        return o.toString()
+    }
+
+    // ---------------------------------------------------------------- «اسمع» — text to speech
+
+    private fun activeDock(): Dock = if (chat.visibility == View.VISIBLE) chat.dockObj else home.dockObj
+
+    private fun initTts() {
+        tts = TextToSpeech(this) { st ->
+            val t = tts ?: return@TextToSpeech
+            if (st != TextToSpeech.SUCCESS) {
+                Log.i("TOMA_SAY", "tts init failed status=" + st)
+                ttsReady = false
+                return@TextToSpeech
+            }
+            // ar-EG first, then any Arabic, then whatever the phone has — same order as the page
+            var r = t.setLanguage(java.util.Locale("ar", "EG"))
+            if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) {
+                r = t.setLanguage(java.util.Locale("ar"))
+            }
+            ttsReady = !(r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED)
+            t.setSpeechRate(1f)
+            t.setPitch(1f)
+            t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) {}
+                override fun onDone(utteranceId: String?) {
+                    main.post { if (!isFinishing && !isDestroyed) stopSpeaking() }
+                }
+
+                @Deprecated("deprecated in API 21")
+                override fun onError(utteranceId: String?) {
+                    main.post { if (!isFinishing && !isDestroyed) stopSpeaking() }
+                }
+
+                override fun onError(utteranceId: String?, errorCode: Int) {
+                    main.post { if (!isFinishing && !isDestroyed) stopSpeaking() }
+                }
+            })
+            Log.i("TOMA_SAY", "tts ready=" + ttsReady + " lang=" + r)
+        }
+    }
+
+    /** One voice at a time: a new pill silences the one before it. */
+    fun speakOrStop(text: String, pill: TextView) {
+        val t = tts
+        if (sayPill === pill && t != null && t.isSpeaking) {
+            stopSpeaking()
+            return
+        }
+        stopSpeaking()
+        if (t == null || !ttsReady) {
+            Log.i("TOMA_SAY", "no arabic voice on this phone")
+            pill.text = "الصوت مش شغال"
+            main.postDelayed({
+                if (sayPill == null) pill.text = "اسمع"
+            }, 3000L)
+            return
+        }
+        sayPill = pill
+        pill.text = "وقف"
+        pill.setTextColor(0xFFF6F3EA.toInt())
+        pill.background = RRDrawable(C.OLIVE, radii4(dp(99f)))
+        t.speak(text, TextToSpeech.QUEUE_FLUSH, null, "tom")
+    }
+
+    fun stopSpeaking() {
+        try {
+            tts?.stop()
+        } catch (_: Throwable) {}
+        sayPill?.let { p ->
+            p.text = "اسمع"
+            p.setTextColor(C.SAY_TEXT)
+            p.background = RRDrawable(0xB3FFFFFF.toInt(), radii4(dp(99f)), 0x1F1C1B17, dp(1f))
+        }
+        sayPill = null
+    }
+
+    // ---------------------------------------------------------------- the mic
+
+    private fun micMsg(m: String?) {
+        try {
+            activeDock().say(m)
+        } catch (_: Throwable) {}
+    }
+
+    fun onMicClick(fromHome: Boolean) {
+        if (listening) {
+            stopListening()
+            micMsg(null)
+            return
+        }
+        micHome = fromHome
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC_PERM)
+            return
+        }
+        startListening()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQ_MIC_PERM) return
+        val ok = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+        if (ok) startListening() else micMsg("المايك مرفوض — اسمح للميك من إعدادات التطبيق")
+    }
+
+    private fun stopListening() {
+        listening = false
+        val r = speech
+        speech = null
+        if (r != null) {
+            try {
+                r.setRecognitionListener(null)
+                r.stopListening()
+                r.cancel()
+                r.destroy()
+            } catch (_: Throwable) {}
+        }
+    }
+
+    private fun startListening() {
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            micMsg("الموبايل ده مش فيه خدمة تحويل الكلام لنص")
+            return
+        }
+        stopListening()
+        val input = if (micHome) home.input else chat.input
+        val base = if (input.text.isNullOrEmpty()) "" else input.text.toString().trimEnd() + " "
+        val r = try {
+            SpeechRecognizer.createSpeechRecognizer(this)
+        } catch (t: Throwable) {
+            micMsg("مش قادر أشغّل المايك")
+            return
+        }
+        speech = r
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar-EG")
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ar-EG")
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+        }
+        r.setRecognitionListener(object : RecognitionListener {
+            private fun write(text: String) {
+                input.setText(base + text)
+                input.setSelection(input.text.length)
+            }
+
+            override fun onReadyForSpeech(params: Bundle?) {}
+            override fun onBeginningOfSpeech() {}
+            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onBufferReceived(buffer: ByteArray?) {}
+            override fun onEndOfSpeech() {}
+
+            override fun onPartialResults(partialResults: Bundle?) {
+                val t = partialResults
+                    ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    ?.firstOrNull()
+                if (!t.isNullOrEmpty()) write(t)
+            }
+
+            override fun onResults(results: Bundle?) {
+                val t = results
+                    ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    ?.firstOrNull()
+                if (!t.isNullOrEmpty()) {
+                    write(t)
+                    Log.i("TOMA_MIC", "heard: " + t.take(60))
+                } else {
+                    micMsg("مسمعتش حاجة، جرّب تاني")
+                }
+                stopListening()
+                micMsg(null)
+            }
+
+            override fun onError(error: Int) {
+                Log.i("TOMA_MIC", "error " + error)
+                micMsg(
+                    when (error) {
+                        SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "مسمعتش حاجة، جرّب تاني"
+                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "المايك مرفوض — اسمح للميك من إعدادات التطبيق"
+                        SpeechRecognizer.ERROR_AUDIO -> "مفيش مايك متاح على الجهاز"
+                        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "النت قطع والاستماع وقف"
+                        else -> "الاستماع وقف"
+                    }
+                )
+                stopListening()
+            }
+
+            override fun onEvent(eventType: Int, params: Bundle?) {}
+        })
+        try {
+            r.startListening(intent)
+            listening = true
+            micMsg("بسمعك…")
+        } catch (t: Throwable) {
+            micMsg("مش قادر أبدأ الاستماع")
+            stopListening()
+        }
+    }
+
+    // ---------------------------------------------------------------- a picture to read
+
+    fun pickImage() {
+        val gallery = Intent(Intent.ACTION_GET_CONTENT).apply {
+            type = "image/*"
+            addCategory(Intent.CATEGORY_OPENABLE)
+        }
+        val chooser = Intent.createChooser(gallery, "صورة من فين؟")
+        val cam = Intent(MediaStore.ACTION_IMAGE_CAPTURE).apply {
+            putExtra(MediaStore.EXTRA_OUTPUT, cameraUri())
+            addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        if (cam.resolveActivity(packageManager) != null) {
+            chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, arrayOf(cam))
+        }
+        try {
+            startActivityForResult(chooser, REQ_IMAGE)
+        } catch (t: Throwable) {
+            Log.w(TAG, "no image picker", t)
+            micMsg("مفيش تطبيق صور على الموبايل")
+        }
+    }
+
+    private fun cameraUri(): Uri {
+        val f = java.io.File(cacheDir, "cam_" + System.currentTimeMillis() + ".jpg")
+        cameraFile = f
+        return Uri.parse("content://" + packageName + ".pics/" + f.name)
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQ_IMAGE) return
+        if (resultCode != RESULT_OK) {
+            cameraFile = null
+            return
+        }
+        val uri: Uri? = when {
+            data?.data != null -> data.data
+            cameraFile != null -> Uri.parse("content://" + packageName + ".pics/" + cameraFile!!.name)
+            else -> null
+        }
+        if (uri == null) return
+        try {
+            val bmp = contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+            if (bmp == null) {
+                micMsg("مش قادر أقرا الصورة دي")
+                return
+            }
+            setPendingImage(bmp)
+        } catch (t: Throwable) {
+            Log.w(TAG, "image read failed", t)
+            micMsg("مش قادر أقرا الصورة دي")
+        }
+    }
+
+    /** The page's pickImage(): shrink to 900px, JPEG, and send it with the next message. */
+    private fun setPendingImage(src: android.graphics.Bitmap) {
+        var bmp = src
+        val w = bmp.width
+        val h = bmp.height
+        if (Math.max(w, h) > 900) {
+            val k = 900f / Math.max(w, h)
+            bmp = android.graphics.Bitmap.createScaledBitmap(bmp, Math.round(w * k), Math.round(h * k), true)
+        }
+        val bo = java.io.ByteArrayOutputStream()
+        bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, bo)
+        val bytes = bo.toByteArray()
+        pendingData = "data:image/jpeg;base64," + android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+        pendingMime = "image/jpeg"
+        pendingBmp = bmp
+        activeDock().setPending(bmp)
+        Log.i("TOMA_IMG", "pending picture " + bmp.width + "x" + bmp.height + " " + bytes.size + " bytes")
+    }
+
+    fun clearPendingImage() {
+        pendingData = null
+        pendingMime = null
+        pendingBmp = null
+        try {
+            home.dockObj.setPending(null)
+            chat.dockObj.setPending(null)
+        } catch (_: Throwable) {}
+    }
+
+    // ---------------------------------------------------------------- «كمل شات»
+
+    fun continueChat() {
+        if (thread.isEmpty()) return
+        openChat(null)
+    }
+
+    /** The page's /status check: the attach button only exists when the server can read images. */
+    private fun checkCaps() {
+        Thread {
+            try {
+                val conn = URL(API + "/status").openConnection() as HttpURLConnection
+                conn.requestMethod = "GET"
+                conn.connectTimeout = 20000
+                conn.readTimeout = 20000
+                conn.setRequestProperty("x-toma-key", APP_KEY)
+                conn.setRequestProperty("User-Agent", UA)
+                val code = conn.responseCode
+                if (code in 200..299) {
+                    val txt = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                    val j = JSONObject(txt)
+                    val ok = j.optBoolean("image_input", false)
+                    Log.i("TOMA_IMG", "server image_input=" + ok)
+                    main.post {
+                        if (isFinishing || isDestroyed) return@post
+                        imageInputOk = ok
+                        val vis = if (ok) View.VISIBLE else View.GONE
+                        home.dockObj.att.visibility = vis
+                        chat.dockObj.att.visibility = vis
+                    }
+                }
+                conn.disconnect()
+            } catch (t: Throwable) {
+                Log.i("TOMA_IMG", "status check failed: " + t.javaClass.simpleName)
+            }
+        }.start()
     }
 
     // ---------------------------------------------------------------- network

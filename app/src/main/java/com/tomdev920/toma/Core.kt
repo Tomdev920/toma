@@ -77,6 +77,8 @@ object C {
     const val FAIL_BORDER = 0xFFE6D2C4.toInt()
     const val FAIL_TEXT = 0xFF7A4A32.toInt()
     const val DOT_IDLE = 0xFFB3AC9C.toInt()
+    /** .say — the read-aloud pill under a reply */
+    const val SAY_TEXT = 0xFF6E6858.toInt()
 
     const val FIELD_BORDER = 0x0F1C1B17
     const val FIELD_SHADOW = 0x1A3C301C

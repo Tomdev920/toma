@@ -177,11 +177,82 @@ fun chatInput(ctx: Context): EditText {
     return e
 }
 
-/** The white 48px pill with the input, the mic and the send button. */
-fun dock(ctx: Context, input: EditText, onSend: () -> Unit): LinearLayout {
+/** The white 48px pill with the input, the attach button, the mic and the send button —
+ *  plus the two little popovers the page shows above it: the mic message and the attached
+ *  picture. */
+class Dock(
+    val wrap: LinearLayout,
+    val status: TextView,
+    val pending: LinearLayout,
+    val pendingImg: ImageView,
+    val mic: View,
+    val att: View
+) {
+    fun say(msg: String?) {
+        if (msg.isNullOrEmpty()) {
+            status.visibility = View.GONE
+        } else {
+            status.text = msg
+            status.visibility = View.VISIBLE
+        }
+    }
+
+    fun setPending(bmp: android.graphics.Bitmap?) {
+        if (bmp == null) {
+            pending.visibility = View.GONE
+            pendingImg.setImageDrawable(null)
+        } else {
+            pendingImg.setImageBitmap(bmp)
+            pending.visibility = View.VISIBLE
+        }
+    }
+}
+
+fun dock(
+    ctx: Context,
+    input: EditText,
+    onSend: () -> Unit,
+    onMic: () -> Unit,
+    onAttach: () -> Unit,
+    onClearPending: () -> Unit
+): Dock {
     val wrap = LinearLayout(ctx)
     wrap.orientation = LinearLayout.VERTICAL
     wrap.setPadding(dpi(20f), dpi(8f), dpi(20f), 0)
+
+    // .mic-say — the little dark bubble above the field
+    val status = TextView(ctx)
+    status.cssText(10.5f, 400, 0xFFF6F3EA.toInt(), lineHeight = 1.5f)
+    status.setPadding(dpi(9f), dpi(5f), dpi(9f), dpi(5f))
+    status.background = RRDrawable(C.DARK, radii4(dp(10f)))
+    status.maxWidth = dpi(230f).toInt()
+    status.visibility = View.GONE
+    wrap.addView(status, LinearLayout.LayoutParams(-2, -2).apply {
+        gravity = Gravity.END
+        bottomMargin = dpi(6f)
+    })
+
+    // .pending — the attached picture, with its remove cross
+    val pending = LinearLayout(ctx)
+    pending.orientation = LinearLayout.HORIZONTAL
+    pending.gravity = Gravity.CENTER_VERTICAL
+    pending.setPadding(dpi(6f), dpi(5f), dpi(6f), dpi(5f))
+    pending.background = RRDrawable(0xEBFFFFFF.toInt(), radii4(dp(12f)), 0x1F1C1B17, dp(1f))
+    val pendingImg = ImageView(ctx)
+    pendingImg.scaleType = ImageView.ScaleType.CENTER_CROP
+    pending.addView(pendingImg, LinearLayout.LayoutParams(dpi(38f), dpi(38f)))
+    val cross = TextView(ctx)
+    cross.text = "×"
+    cross.cssText(13f, 600, C.MUTED)
+    cross.gravity = Gravity.CENTER
+    cross.setPadding(dpi(4f), 0, dpi(4f), 0)
+    cross.setOnClickListener { onClearPending() }
+    pending.addView(cross, LinearLayout.LayoutParams(-2, -2))
+    pending.visibility = View.GONE
+    wrap.addView(pending, LinearLayout.LayoutParams(-2, -2).apply {
+        gravity = Gravity.END
+        bottomMargin = dpi(6f)
+    })
 
     val field = LinearLayout(ctx)
     field.orientation = LinearLayout.HORIZONTAL
@@ -193,8 +264,16 @@ fun dock(ctx: Context, input: EditText, onSend: () -> Unit): LinearLayout {
 
     field.addView(input, LinearLayout.LayoutParams(0, -1, 1f))
 
+    val att = FrameLayout(ctx)
+    att.addView(iconImage(ctx, R.drawable.ic_attach, 16f), FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+    att.setOnClickListener { onAttach() }
+    pressScale(att)
+    field.addView(att, LinearLayout.LayoutParams(dpi(32f), -1))
+
     val mic = FrameLayout(ctx)
     mic.addView(micIcon(ctx), FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+    mic.setOnClickListener { onMic() }
+    pressScale(mic)
     field.addView(mic, LinearLayout.LayoutParams(dpi(32f), -1))
 
     val send = FrameLayout(ctx)
@@ -204,7 +283,18 @@ fun dock(ctx: Context, input: EditText, onSend: () -> Unit): LinearLayout {
     field.addView(send, LinearLayout.LayoutParams(dpi(36f), dpi(36f)))
 
     wrap.addView(field, LinearLayout.LayoutParams(-1, dpi(48f)))
-    return wrap
+    return Dock(wrap, status, pending, pendingImg, mic, att)
+}
+
+/** .say — the small pill under a reply that reads it out loud. */
+fun sayButton(ctx: Context, onClick: (TextView) -> Unit): TextView {
+    val b = TextView(ctx)
+    b.text = "اسمع"
+    b.cssText(10f, 400, C.SAY_TEXT, lineHeight = 1.2f)
+    b.setPadding(dpi(8f), dpi(3f), dpi(8f), dpi(3f))
+    b.background = RRDrawable(0xB3FFFFFF.toInt(), radii4(dp(99f)), 0x1F1C1B17, dp(1f))
+    b.setOnClickListener { onClick(b) }
+    return b
 }
 
 fun bubbleBackground(mine: Boolean): RRDrawable {
@@ -302,12 +392,17 @@ class HomeScreen(private val act: MainActivity) : LinearLayout(act) {
     val charView = CharView(act)
     lateinit var input: EditText
         private set
+    lateinit var dockObj: Dock
+        private set
     private val chipViews = ArrayList<TextView>()
+    private var contChip: TextView? = null
     lateinit var markView: TextView
         private set
     lateinit var copyView: LinearLayout
         private set
     lateinit var chipsView: LinearLayout
+    lateinit var dockObj: Dock
+        private set
         private set
     lateinit var dockView: LinearLayout
         private set
@@ -377,7 +472,11 @@ class HomeScreen(private val act: MainActivity) : LinearLayout(act) {
         chips.gravity = Gravity.CENTER_HORIZONTAL
         // leave a lane at the right edge for the floating face capsule on home
         chips.setPadding(dpi(20f), dpi(15f), dpi(58f), 0)
-        val data = listOf("فكرة مشروع" to "عايز فكرة مشروع", "لخّص يومي" to "لخّص يومي", "اشرحلي حاجة" to "اشرحلي حاجة")
+        val data = listOf(
+            "فكرة مشروع" to "عايز فكرة مشروع",
+            "لخّص يومي" to "لخّص يومي",
+            "اشرحلي حاجة" to "اشرحلي حاجة"
+        )
         data.forEachIndexed { i, pair ->
             val chip = TextView(act)
             chip.text = pair.first
@@ -390,15 +489,33 @@ class HomeScreen(private val act: MainActivity) : LinearLayout(act) {
             chips.addView(chip, p)
             chipViews.add(chip)
         }
+        // «كمل شات» — the fourth chip, only when there is an old thread to go back to
+        val cont = TextView(act)
+        cont.text = "كمل شات"
+        cont.cssText(11.5f, 600, C.CHIP_TEXT)
+        cont.setPadding(dpi(13f), dpi(8f), dpi(13f), dpi(8f))
+        cont.background = chipBg(false)
+        cont.setOnClickListener { act.continueChat() }
+        val cp = lp(-2, -2)
+        cp.setMargins(dpi(3.5f), 0, dpi(3.5f), 0)
+        chips.addView(cont, cp)
+        contChip = cont
         chipsView = chips
         addView(chips, lp(-1, -2))
 
         input = chatInput(act)
-        val d = dock(act, input, { act.submitFrom(input) })
+        dockObj = dock(act, input, { act.submitFrom(input) }, { act.onMicClick(true) },
+            { act.pickImage() }, { act.clearPendingImage() })
+        val d = dockObj.wrap
         dockView = d
         addView(d, lp(-1, -2))
 
         addView(homeIndicator(act), lp(-1, dpi(24f)))
+    }
+
+    /** syncCont(): «كمل شات» appears only when the phone still has an old thread. */
+    fun setContinue(on: Boolean) {
+        contChip?.visibility = if (on) View.VISIBLE else View.GONE
     }
 
     fun applyTopInset(px: Int) {
@@ -434,7 +551,11 @@ class ChatScreen(private val act: MainActivity) : LinearLayout(act) {
     val charView = CharView(act)
     lateinit var input: EditText
         private set
+    lateinit var dockObj: Dock
+        private set
     val threadInner = LinearLayout(act)
+    /** the page's thread scroll: any real activity brings the walk back */
+    var onScroll: (() -> Unit)? = null
     private val threadScroll = ScrollView(act)
     private val presence = TextView(act)
     private val presenceDot = View(act)
@@ -519,11 +640,14 @@ class ChatScreen(private val act: MainActivity) : LinearLayout(act) {
         threadScroll.isFillViewport = true
         threadScroll.setPadding(dpi(18f), dpi(16f), dpi(18f), dpi(6f))
         threadScroll.isVerticalScrollBarEnabled = false
+        threadScroll.setOnScrollChangeListener { _, _, _, _, _ -> onScroll?.invoke() }
         threadScroll.addView(threadInner, FrameLayout.LayoutParams(-1, -2))
         sheet.addView(threadScroll, lp(-1, 0, 1f))
 
         input = chatInput(act)
-        sheet.addView(dock(act, input, { act.submitFrom(input) }), lp(-1, -2))
+        dockObj = dock(act, input, { act.submitFrom(input) }, { act.onMicClick(false) },
+            { act.pickImage() }, { act.clearPendingImage() })
+        sheet.addView(dockObj.wrap, lp(-1, -2))
         sheet.addView(homeIndicator(act), lp(-1, dpi(24f)))
 
         addView(sheet, lp(-1, 0, 1f).apply { topMargin = -dpi(14f) })
@@ -541,7 +665,9 @@ class ChatScreen(private val act: MainActivity) : LinearLayout(act) {
             band.requestLayout()
         }
         val slotLp = bandSlot.layoutParams as FrameLayout.LayoutParams
-        val desiredSlotH = Math.max(0, dpi(h - 76f))
+        // .band-slot is calc(100% - 76px) of the band box, and the band box is band-h + 34px:
+        // the slot is band-h - 42 tall, and the figure is exactly the slot's height.
+        val desiredSlotH = Math.max(0, dpi(h - 42f))
         if (slotLp.height != desiredSlotH) {
             slotLp.height = desiredSlotH
             bandSlot.requestLayout()
@@ -549,6 +675,11 @@ class ChatScreen(private val act: MainActivity) : LinearLayout(act) {
     }
 
     /** The band runs edge to edge behind the real status bar; its content starts below it. */
+    /** syncCont(): «كمل شات» appears only when the phone still has an old thread. */
+    fun setContinue(on: Boolean) {
+        contChip?.visibility = if (on) View.VISIBLE else View.GONE
+    }
+
     fun applyTopInset(px: Int) {
         if (px == topInset) return
         topInset = px
@@ -610,13 +741,23 @@ class ChatScreen(private val act: MainActivity) : LinearLayout(act) {
             .show()
     }
 
-    fun addBubble(text: String, mine: Boolean, animate: Boolean = true, scroll: Boolean = true) {
+    fun addBubble(text: String, mine: Boolean, animate: Boolean = true, scroll: Boolean = true, say: Boolean = false) {
         val b = bubble(act, text, mine)
         b.setOnLongClickListener {
             bubbleMenu(b, text, mine)
             true
         }
-        val row = bubbleRow(act, b, mine)
+        // .col — the bubble, and under it the «اسمع» pill the page puts on every reply
+        val host: View = if (say && !mine && text.isNotBlank()) {
+            val col = LinearLayout(act)
+            col.orientation = LinearLayout.VERTICAL
+            col.gravity = Gravity.START
+            col.addView(b, LinearLayout.LayoutParams(-2, -2))
+            val pill = sayButton(act) { act.speakOrStop(text, it) }
+            col.addView(pill, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dpi(5f) })
+            col
+        } else b
+        val row = bubbleRow(act, host, mine)
         row.layoutParams = LinearLayout.LayoutParams(-1, -2)
         if (animate) {
             row.alpha = 0f

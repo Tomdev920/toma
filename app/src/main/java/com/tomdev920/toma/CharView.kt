@@ -19,10 +19,14 @@ import java.util.concurrent.Executors
 import kotlin.math.cos
 
 /**
- * Where the figure sits inside each 576x1008 clip frame. Copied from the page's FIG table:
- * cx = figure centre as a fraction of frame width, h = figure height as a fraction of frame
- * height, bottomGap = empty frame height below the figure. The clips are stored cropped to
- * the figure's alpha bounding box, so cropX/cropY/cropW/cropH put them back in frame space.
+ * One clip, exactly as the page's FIG table describes it.
+ *
+ * frameW/frameH are the clip's own video frame (the page calls them videoWidth/videoHeight).
+ * crop is the figure's alpha box inside that frame — the WebP we ship is cut to it, so the
+ * same pixels land in the same place after the crop is put back in frame space.
+ * cx, h and bottomGap are the page's numbers, unchanged: figure centre as a fraction of the
+ * frame width, figure height as a fraction of the frame height, and the empty frame strip
+ * below the figure's feet.
  */
 data class ClipMeta(
     val frameW: Int,
@@ -37,36 +41,48 @@ data class ClipMeta(
 )
 
 object Clips {
+    /** The page's FIG table for BUILD 20261223T1310, with each clip's frame and alpha crop. */
     val META: Map<String, ClipMeta> = mapOf(
-        "sleepy" to ClipMeta(576, 1008, 44, 215, 486, 552, 0.4983f, 0.5407f, 0.2431f),
-        "work" to ClipMeta(576, 1008, 84, 224, 434, 540, 0.5234f, 0.5109f, 0.2440f),
-        "wave" to ClipMeta(578, 1008, 60, 191, 454, 576, 0.4968f, 0.5417f, 0.2427f),
-        // think and angry keep the page's 656x608 frame; the crop is the union alpha box of
-        // each clip, in frame pixels, so the drawn box is the figure and not the empty frame
-        "think" to ClipMeta(656, 608, 129, 53, 422, 498, 0.5183f, 0.8026f, 0.1020f),
-        "angry" to ClipMeta(656, 608, 124, 28, 406, 524, 0.4985f, 0.8421f, 0.1053f)
+        // 640x590 — the generated walk loop (81 frames out, 79 back)
+        "walk" to ClipMeta(640, 590, 48, 12, 564, 566, 0.5378f, 0.9089f, 0.0237f),
+        // 576x1008 — the sleepy clip the page loads inline
+        "sleepy" to ClipMeta(576, 1008, 40, 208, 504, 562, 0.4974f, 0.5347f, 0.2431f),
+        // 576x1008 — the laptop clip
+        "work" to ClipMeta(576, 1008, 80, 222, 444, 548, 0.5234f, 0.5053f, 0.2413f),
+        // 1102x1920 — the wave clip the page serves as toma-wave.webm
+        "wave" to ClipMeta(1102, 1920, 14, 394, 1064, 1076, 0.4968f, 0.5328f, 0.2388f),
+        // 656x608 — thinking and angry are small frames of their own
+        "think" to ClipMeta(656, 608, 132, 56, 416, 492, 0.5000f, 0.8026f, 0.1020f),
+        "angry" to ClipMeta(656, 608, 124, 30, 404, 522, 0.4985f, 0.8421f, 0.1053f)
     )
 
-    /** The stills are cropped tight to the figure, so each needs its own upscale factor. */
+    /** The page's STILL_K: a still is drawn at slot height * k, bottom centred in the slot. */
     val STILL_K: Map<String, Float> = mapOf(
+        "walk" to 1.0195f,
         "sleepy" to 1.0109f,
         "work" to 1.0200f,
         "wave" to 1.0195f,
         "think" to 1.0169f,
-        "laugh" to 1.0198f
+        "laugh" to 1.0198f,
+        "angry" to 1.0109f
     )
 }
 
 /**
- * Draws the character (animated clip or still) exactly where the page puts it:
- * clips are fitted with the frame fractions, stills are bottom-centred at slot height * k.
+ * Draws the character with the page's own arithmetic, so the figure lands at the same size,
+ * the same height and the same distance from the bottom of its slot in every state:
  *
- * Crash & memory safety fixes:
- * - Decodes large animated WebP clips (124–181 frames, 3–4 MB compressed) off the main thread
- *   while showing the lightweight still WebP immediately.
- * - Catches Throwable (including OutOfMemoryError) and gracefully falls back to the still image.
- * - Supports API 24–27 via BitmapFactory fallback when ImageDecoder is unavailable.
- * - Properly stops/cancels animators on detach to prevent leaks.
+ *   s      = slotH / (frameH * fig.h)        // the page's fitVideo()
+ *   left   = slotW/2 - frameW * fig.cx * s
+ *   top    = slotH + frameH*fig.bottomGap*s - frameH*s
+ *
+ * The figure is therefore always exactly slotH tall (213.6px for sleepy and 213.9px for the
+ * walk on the page, which is the same rounding the page has), its feet always sit on the
+ * slot's bottom edge, and its centre is the page's cx. Nothing is clamped, capped or scaled
+ * per state, so switching states can never nudge the character.
+ *
+ * Stills follow the page's other rule: height = slotH * STILL_K[kind], width from the aspect,
+ * bottom centred in the slot.
  */
 class CharView(context: Context) : View(context) {
 
@@ -87,12 +103,9 @@ class CharView(context: Context) : View(context) {
     private var loadGeneration = 0
     private var wantBob = false
 
-    /** When set, the slot is this wide (in dp) and centred in the view, so the figure can
-     *  overflow its stage exactly like the page's unclipped <img> instead of being cut. */
+    /** When set, the slot is this wide (in dp) and centred in the view — the page's .stage is
+     *  252px wide inside a wider hero. -1 means the slot is the view itself. */
     var slotWidthDp: Float = -1f
-
-    /** Ceiling on the drawn height, so a tall band does not blow the figure up. -1 = no ceiling. */
-    var capHeightDp: Float = -1f
 
     private val tmpRect = RectF()
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -262,44 +275,30 @@ class CharView(context: Context) : View(context) {
 
     fun currentRect(): RectF = tmpRect
 
-    /**
-     * The page lets the figure overflow its stage; on a phone that means the top of the hair
-     * lands above the view's edge and gets cut. Fit the drawn rect inside the view with a
-     * little air above the hair, scaled about its bottom centre so the feet stay put.
-     */
-    private fun fitIn(r: RectF, w: Float, h: Float): RectF {
-        if (r.width() <= 0f || r.height() <= 0f) return r
-        val top = dp(6f)
-        val bottom = h
-        if (r.top >= top && r.bottom <= bottom + 0.5f) return r
-        val f = Math.min(1f, (bottom - top) / r.height())
-        if (f >= 1f) return r
-        val cx = r.centerX()
-        val nh = r.height() * f
-        val nw = r.width() * f
-        return RectF(cx - nw / 2f, bottom - nh, cx + nw / 2f, bottom)
-    }
-
-    /**
-     * The character, not the frame, is what has to look the same in every state: the figure's
-     * own bounds (the crop box for a clip, the still's own bitmap) are normalised to one height
-     * in dp, bottom-centred in the slot, and the width follows the figure's aspect. The frame
-     * dimensions and the page's framing numbers no longer scale anything.
-     */
+    /** The page's fitVideo(), in canvas coordinates: the frame is fitted so the figure is
+     *  exactly the slot height, its feet on the slot's bottom edge, its centre on cx. */
     private fun computeRect(w: Float, h: Float, d: Drawable): RectF {
         val slotW = if (slotWidthDp > 0f) dp(slotWidthDp) else w
-        val cx = (w - slotW) / 2f + slotW / 2f
-        val figH = h - dp(6f)
+        val slotLeft = (w - slotW) / 2f
         if (drawableIsClip) {
             val m = Clips.META[kind] ?: return RectF(0f, 0f, 0f, 0f)
-            if (m.cropH <= 0 || m.cropW <= 0) return RectF(0f, 0f, 0f, 0f)
-            val figW = figH * m.cropW / m.cropH
-            return RectF(cx - figW / 2f, h - figH, cx + figW / 2f, h)
+            if (m.frameW <= 0 || m.frameH <= 0 || m.h <= 0f) return RectF(0f, 0f, 0f, 0f)
+            val s = h / (m.frameH * m.h)
+            val frameLeft = slotLeft + slotW / 2f - m.frameW * m.cx * s
+            val frameTop = h + m.frameH * m.bottomGap * s - m.frameH * s
+            return RectF(
+                frameLeft + m.cropX * s,
+                frameTop + m.cropY * s,
+                frameLeft + (m.cropX + m.cropW) * s,
+                frameTop + (m.cropY + m.cropH) * s
+            )
         }
         val iw = d.intrinsicWidth.toFloat()
         val ih = d.intrinsicHeight.toFloat()
         if (iw <= 0f || ih <= 0f) return RectF(0f, 0f, 0f, 0f)
+        val figH = h * (Clips.STILL_K[kind] ?: 1f)
         val figW = figH * iw / ih
+        val cx = slotLeft + slotW / 2f
         return RectF(cx - figW / 2f, h - figH, cx + figW / 2f, h)
     }
 
@@ -309,14 +308,13 @@ class CharView(context: Context) : View(context) {
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
-        // keep the whole figure inside the slot, hair and creeper included
-        // drawn exactly as before: the view's own size, no extra scaling
-        val r = fitIn(computeRect(w, h, d), w, h)
+        val r = computeRect(w, h, d)
         tmpRect.set(r)
         if (logGeom) {
             logGeom = false
             Log.i(TAG, "geom kind=" + kind + " clip=" + drawableIsClip +
-                " view=" + dp2(w) + "x" + dp2(h) + "dp figure=" + dp2(r.width()) + "x" + dp2(r.height()) + "dp")
+                " view=" + dp2(w) + "x" + dp2(h) + "dp figure=" + dp2(r.width()) + "x" + dp2(r.height()) + "dp" +
+                " top=" + dp2(r.top) + " bottom=" + dp2(r.bottom) + " cx=" + dp2(r.centerX()))
         }
         if (r.width() <= 0f || r.height() <= 0f) return
         val iw = d.intrinsicWidth.toFloat()
@@ -333,10 +331,8 @@ class CharView(context: Context) : View(context) {
         } else {
             d.alpha = 255
         }
-        // one uniform scale: a clip is never stretched to fill its rect, whatever the numbers say
-        val sx = r.width() / iw
-        val sy = r.height() / ih
-        val sc = Math.min(sx, sy)
+        // the crop is drawn into its own frame-space box: one uniform scale, never stretched
+        val sc = Math.min(r.width() / iw, r.height() / ih)
         val dw = iw * sc
         val dh = ih * sc
         canvas.translate(r.left + (r.width() - dw) / 2f, r.top + (r.height() - dh) / 2f)
