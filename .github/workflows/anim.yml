@@ -103,18 +103,23 @@ jobs:
           for n in nodes:
               if n.get("clickable") != "true":
                   continue
+              if n.get("class", "").endswith("EditText"):
+                  continue
               b = box(n)
               if not b:
                   continue
               bx1, by1, bx2, by2 = b
               cy = (by1 + by2) // 2
-              if (y1 - 40) <= cy <= (y2 + 40) and bx1 >= (x2 - 40) and (bx2 - bx1) <= 220:
-                  cands.append((bx1, b, n.get("class", "")))
+              if not ((y1 - 30) <= cy <= (y2 + 30)):
+                  continue
+              if (bx2 - bx1) > 200:
+                  continue
+              cands.append((abs(bx1 - x2), b, n.get("class", "")))
           for c in sorted(cands):
               print("CAND", c[2], c[1])
           if cands:
               cands.sort()
-              b = cands[-1][1]
+              b = cands[0][1]
               print("SEND", (b[0] + b[2]) // 2, (b[1] + b[3]) // 2)
           else:
               print("SEND_NONE")
@@ -170,10 +175,18 @@ jobs:
           dump_ui out/ui-typed.xml
           python3 /tmp/ui.py out/ui-typed.xml > out/ui-typed.txt 2>&1 || true
           cat out/ui-typed.txt
+          adb shell screenrecord --size 720x1600 --bit-rate 6000000 --time-limit 55 /sdcard/draw.mp4 &
+          SR=$!
           adb shell input tap "$SX" "$SY"
-          cap draw 110 0
+          cap draw 120 0
+          sleep 3
+          dump_ui out/ui-afterdraw.xml
+          python3 /tmp/ui.py out/ui-afterdraw.xml > out/ui-afterdraw.txt 2>&1 || true
+          cat out/ui-afterdraw.txt
           adb logcat -d -s TOMA_DRAW TOMA_CHAR TOMA_ANGRY TOMA_IMG -v time > out/draw-log.txt || true
           grep -E "TOMA_DRAW|painting" out/draw-log.txt | tail -6
+          wait $SR || true
+          adb pull /sdcard/draw.mp4 out/draw.mp4 || true
           sleep 10
           cap afterdraw 3 4
           adb logcat -d -s TOMA_DRAW TOMA_CHAR TOMA_IMG -v time > out/draw-log2.txt || true
@@ -186,8 +199,12 @@ jobs:
           adb shell am broadcast -a ADB_INPUT_B64 --es msg "2KfZhtiqINi62KjZig==" > /dev/null
           sleep 2
           adb exec-out screencap -p > out/02-insult-typed.png
+          adb shell screenrecord --size 720x1600 --bit-rate 6000000 --time-limit 25 /sdcard/angry.mp4 &
+          SA=$!
           adb shell input tap "$SX" "$SY"
-          cap angry 60 0
+          cap angry 70 0
+          wait $SA || true
+          adb pull /sdcard/angry.mp4 out/angry.mp4 || true
           sleep 3
           cap angrytail 3 4
           adb logcat -d -s TOMA_ANGRY TOMA_CHAR TOMA_DRAW -v time > out/angry-log.txt || true
