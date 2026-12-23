@@ -16,7 +16,12 @@ yes | sdkmanager --licenses > /dev/null 2>&1 || true
 sdkmanager --install "platform-tools" "system-images;android-29;default;x86_64" | tail -5
 echo no | avdmanager create avd --force -n t29 --package "system-images;android-29;default;x86_64" --device pixel_2 2>&1 | tail -5
 avdmanager list avd 2>&1 | tail -8
-if ! avdmanager list avd 2>/dev/null | grep -q "Name: t29"; then echo "NO AVD t29"; exit 1; fi
+AVDDIR=$(avdmanager list avd 2>/dev/null | sed -n 's/^ *Path: \(.*\)\/t29\.avd.*$/\1/p' | head -1)
+if [ -z "$AVDDIR" ]; then echo "NO AVD PATH"; exit 1; fi
+export ANDROID_AVD_HOME="$AVDDIR"
+echo "AVD home: $ANDROID_AVD_HOME"
+emulator -list-avds | head -5
+if ! emulator -list-avds | grep -qx t29; then echo "EMULATOR CANNOT SEE t29"; exit 1; fi
 
 if [ ! -e /dev/kvm ]; then echo "NO KVM ON THIS RUNNER"; exit 1; fi
 sudo chmod 666 /dev/kvm
