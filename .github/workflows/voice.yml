@@ -1,0 +1,31 @@
+name: voice
+
+# Proof run for 3.63: TOMA's voice on «اسمع» comes from the Worker (Groq noura),
+# the mic's text comes from the Worker's Whisper, a cancel uploads nothing, and
+# the notice appears before the first clip. Debug build only, harness extras only.
+# The steps live in .github/voice.sh so the workflow file stays small.
+
+on:
+  workflow_dispatch:
+
+jobs:
+  voice:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: The voice and the mic, on a real emulator
+        timeout-minutes: 40
+        run: bash .github/voice.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: voice-proof
+          path: out/
