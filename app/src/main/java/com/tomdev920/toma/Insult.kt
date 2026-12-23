@@ -31,7 +31,11 @@ object Insult {
         for (w in AIMED) {
             if (!t.contains(w)) continue
             if (t.contains("مش " + w) || t.contains("مش" + w)) continue
-            val aimed = TARGET.any { t.contains(it) } || t.contains("يا " + w) || t.contains("يا" + w)
+            // a short message that is only the insult is aimed at TOMA by default:
+            // «غبي» alone in a chat with him is not a remark about the weather
+            val short = t.trim().split(Regex("\\s+")).size <= 3
+            val aimed = short || TARGET.any { t.contains(it) } ||
+                t.contains("يا " + w) || t.contains("يا" + w)
             if (aimed) return true
         }
         return false
