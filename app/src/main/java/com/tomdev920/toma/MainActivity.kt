@@ -1635,6 +1635,7 @@ class MainActivity : Activity() {
     private fun applySnap(s: String) {
         when (s) {
             "home-sleepy" -> homeState("sleepy")
+            "home-walk" -> homeState("walk")
             "home-wave" -> homeState("wave")
             "home-think" -> homeState("think")
             "home-laugh" -> homeState("laugh")
@@ -1732,6 +1733,7 @@ class MainActivity : Activity() {
                 for ((t, m) in sample) chat.addBubble(t, m, animate = false, scroll = false)
                 when (s) {
                     "chat-sleepy" -> bandState("sleepy")
+                    "chat-walk" -> bandState("walk")
                     "chat-work" -> bandState("work")
                     "chat-wave" -> bandState("wave")
                     "chat-think" -> bandState("think")
