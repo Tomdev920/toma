@@ -228,22 +228,26 @@ jobs:
           adb logcat -d -s TOMA_ALARM -v time > out/alarm.txt || true
           echo "=== TOMA_ALARM"; cat out/alarm.txt || true
           adb shell dumpsys activity activities | grep -i -m6 -E 'clock|deskclock|alarm' || true
-          # ---- 3.62: a repeating alarm has to stop for good once it is removed
+          # ---- 3.62: a repeating alarm has to stop for good once it is removed.
+          # The pending intent is what rings again tomorrow, so the proof is dumpsys: it has to
+          # be there after the alarm reschedules itself, and gone after the removal.
           adb logcat -c || true
           adb shell cmd statusbar collapse || true
+          adb shell 'am start -n com.tomdev920.toma/.MainActivity --es snap alarm-kill' || true
+          sleep 4
+          adb shell 'dumpsys alarm | grep tomdev920' > out/alarm62-before.txt || true
+          echo "=== 3.62 pending before: $(wc -l < out/alarm62-before.txt)"
           adb shell 'am start -n com.tomdev920.toma/.MainActivity --es snap alarm-repeat' || true
           sleep 80
           adb logcat -d -s TOMA_ALARM -v time > out/alarm62-fired.txt || true
+          adb shell 'dumpsys alarm | grep tomdev920' > out/alarm62-resched.txt || true
+          echo "=== 3.62 pending after the fire: $(wc -l < out/alarm62-resched.txt)"
           adb shell 'am start -n com.tomdev920.toma/.MainActivity --es snap alarm-kill' || true
-          sleep 6
+          sleep 5
           adb logcat -d -s TOMA_ALARM -v time > out/alarm62-kill.txt || true
-          adb shell cmd statusbar collapse || true
-          adb shell input keyevent KEYCODE_BACK || true
-          sleep 95
-          adb logcat -d -s TOMA_ALARM -v time > out/alarm62-after.txt || true
-          echo "=== 3.62 fired before the kill:"; grep -c "fired id" out/alarm62-fired.txt || true
-          echo "=== 3.62 fired after the kill, must be 0:"; grep -c "fired id" out/alarm62-after.txt || true
-          echo "=== 3.62 kill log"; cat out/alarm62-kill.txt || true
+          adb shell 'dumpsys alarm | grep tomdev920' > out/alarm62-after.txt || true
+          echo "=== 3.62 pending after the kill: $(wc -l < out/alarm62-after.txt)"
+          echo "=== 3.62 alarm log"; grep -E "fired id|repeating id|harness kill|cancelled pending|while switched off" out/alarm62-fired.txt out/alarm62-kill.txt || true
           echo "=== TOMA_MEM"; grep TOMA_MEM out/log-1.txt out/log-2.txt || true
           echo "=== TOMA_FACTS"; grep TOMA_FACTS out/log-1.txt out/log-2.txt || true
           echo "=== crash buffer"; cat out/crash.txt || true
