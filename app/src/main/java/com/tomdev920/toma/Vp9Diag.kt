@@ -83,7 +83,8 @@ object Vp9Diag {
             st = SurfaceTexture(0)
             st.setDefaultBufferSize(fmt.getInteger(MediaFormat.KEY_WIDTH), fmt.getInteger(MediaFormat.KEY_HEIGHT))
             val surface = Surface(st)
-            codec = MediaCodec.createDecoderByType(fmt.getString(MediaFormat.KEY_MIME))
+            val mime = fmt.getString(MediaFormat.KEY_MIME) ?: return
+            codec = MediaCodec.createDecoderByType(mime)
             codec.configure(fmt, surface, null, 0)
             codec.start()
             Log.i(TAG, "decode start " + asset + " codec=" + codec.name)
