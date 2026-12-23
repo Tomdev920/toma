@@ -1311,6 +1311,10 @@ class MainActivity : Activity() {
                     "chat-wave" -> bandState("wave")
                     "chat-think" -> bandState("think")
                     "chat-angry" -> bandState("angry")
+            "vp9diag" -> {
+                Vp9Diag.run(this, listOf("clips/think.webm", "clips/sleepy.webm", "clips/work.webm", "clips/wave.webm"))
+                Log.i("TOMA_VP9", "diag started")
+            }
             "insult-test" -> {
                 val cases = listOf(
                     "انت غبي" to true, "يا حمار" to true, "انتي فاشلة" to true,

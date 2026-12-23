@@ -132,6 +132,9 @@ jobs:
           adb shell 'am start -n com.tomdev920.toma/.MainActivity --es snap chat-work' || true
           sleep 5
           adb exec-out screencap -p > out/6d-laptop-band.png || true
+          adb shell 'am start -n com.tomdev920.toma/.MainActivity --es snap vp9diag' || true
+          sleep 14
+          adb logcat -d -s TOMA_VP9 -v time > out/vp9diag.txt || true
           adb shell 'am start -n com.tomdev920.toma/.MainActivity --es snap insult-test' || true
           sleep 3
           adb logcat -d -s TOMA_ANGRY -v time > out/insult-test.txt || true
