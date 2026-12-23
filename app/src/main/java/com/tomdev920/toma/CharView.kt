@@ -80,6 +80,8 @@ class CharView(context: Context) : View(context) {
     private var pop = 1f
     private var popAnim: ValueAnimator? = null
     var freeze = false
+    private var logGeom = true
+    private fun dp2(px: Float): String = String.format(java.util.Locale.US, "%.1f", px / resources.displayMetrics.density)
 
     @Volatile
     private var loadGeneration = 0
@@ -105,6 +107,7 @@ class CharView(context: Context) : View(context) {
     }
 
     fun setClip(k: String) {
+        logGeom = true
         if (isClip && kind == k && drawable != null) return
         kind = k
         isClip = true
@@ -112,6 +115,7 @@ class CharView(context: Context) : View(context) {
     }
 
     fun setStill(k: String) {
+        logGeom = true
         if (!isClip && kind == k && drawable != null) return
         kind = k
         isClip = false
@@ -276,30 +280,27 @@ class CharView(context: Context) : View(context) {
         return RectF(cx - nw / 2f, bottom - nh, cx + nw / 2f, bottom)
     }
 
+    /**
+     * The character, not the frame, is what has to look the same in every state: the figure's
+     * own bounds (the crop box for a clip, the still's own bitmap) are normalised to one height
+     * in dp, bottom-centred in the slot, and the width follows the figure's aspect. The frame
+     * dimensions and the page's framing numbers no longer scale anything.
+     */
     private fun computeRect(w: Float, h: Float, d: Drawable): RectF {
         val slotW = if (slotWidthDp > 0f) dp(slotWidthDp) else w
-        val slotLeft = (w - slotW) / 2f
+        val cx = (w - slotW) / 2f + slotW / 2f
+        val figH = h - dp(6f)
         if (drawableIsClip) {
             val m = Clips.META[kind] ?: return RectF(0f, 0f, 0f, 0f)
-            val s = h / (m.frameH * m.h)
-            val drawW = m.frameW * s
-            val frameLeft = slotLeft + slotW / 2f - m.cx * drawW
-            val frameTop = h - m.frameH * s * (1f - m.bottomGap)
-            return RectF(
-                frameLeft + m.cropX * s,
-                frameTop + m.cropY * s,
-                frameLeft + (m.cropX + m.cropW) * s,
-                frameTop + (m.cropY + m.cropH) * s
-            )
+            if (m.cropH <= 0 || m.cropW <= 0) return RectF(0f, 0f, 0f, 0f)
+            val figW = figH * m.cropW / m.cropH
+            return RectF(cx - figW / 2f, h - figH, cx + figW / 2f, h)
         }
-        val k = Clips.STILL_K[kind] ?: 1f
         val iw = d.intrinsicWidth.toFloat()
         val ih = d.intrinsicHeight.toFloat()
         if (iw <= 0f || ih <= 0f) return RectF(0f, 0f, 0f, 0f)
-        val dh = h * k
-        val dw = dh * iw / ih
-        val cx = slotLeft + slotW / 2f
-        return RectF(cx - dw / 2f, h - dh, cx + dw / 2f, h)
+        val figW = figH * iw / ih
+        return RectF(cx - figW / 2f, h - figH, cx + figW / 2f, h)
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -312,6 +313,11 @@ class CharView(context: Context) : View(context) {
         // drawn exactly as before: the view's own size, no extra scaling
         val r = fitIn(computeRect(w, h, d), w, h)
         tmpRect.set(r)
+        if (logGeom) {
+            logGeom = false
+            Log.i(TAG, "geom kind=" + kind + " clip=" + drawableIsClip +
+                " view=" + dp2(w) + "x" + dp2(h) + "dp figure=" + dp2(r.width()) + "x" + dp2(r.height()) + "dp")
+        }
         if (r.width() <= 0f || r.height() <= 0f) return
         val iw = d.intrinsicWidth.toFloat()
         val ih = d.intrinsicHeight.toFloat()
