@@ -577,6 +577,7 @@ class ChatScreen(private val act: MainActivity) : LinearLayout(act) {
         bandSlot.addView(bandShadow, FrameLayout.LayoutParams(dpi(98f), dpi(15f), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
             bottomMargin = dpi(2f)
         })
+        charView.bandInOnSwitch = true
         bandSlot.addView(charView, FrameLayout.LayoutParams(-1, -1))
         band.addView(bandSlot, FrameLayout.LayoutParams(-1, dpi(252f - 76f), Gravity.BOTTOM).apply {
             bottomMargin = dpi(14f)

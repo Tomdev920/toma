@@ -95,6 +95,12 @@ class CharView(context: Context) : View(context) {
     private var bobAnim: ValueAnimator? = null
     private var pop = 1f
     private var popAnim: ValueAnimator? = null
+    /** .band-in — the page's 0.3s rise when one clip replaces another in the band */
+    private var inP = 1f
+    private var inAnim: ValueAnimator? = null
+    private val frameBox = RectF()
+    /** true only for the chat band: the page's bandIn() runs there and nowhere else */
+    var bandInOnSwitch = false
     var freeze = false
     private var logGeom = true
     private fun dp2(px: Float): String = String.format(java.util.Locale.US, "%.1f", px / resources.displayMetrics.density)
@@ -122,9 +128,27 @@ class CharView(context: Context) : View(context) {
     fun setClip(k: String) {
         logGeom = true
         if (isClip && kind == k && drawable != null) return
+        val switched = isClip && kind != k
         kind = k
         isClip = true
         load()
+        if (switched && bandInOnSwitch) bandIn()
+    }
+
+    /** @keyframes bandIn{from{transform:translateY(12px) scale(.972)}to{transform:none}} */
+    fun bandIn() {
+        inAnim?.cancel()
+        inP = 0f
+        inAnim = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 300
+            interpolator = android.view.animation.PathInterpolator(0.2f, 0.85f, 0.3f, 1f)
+            addUpdateListener {
+                inP = it.animatedValue as Float
+                invalidate()
+            }
+            start()
+        }
+        invalidate()
     }
 
     fun setStill(k: String) {
@@ -286,6 +310,7 @@ class CharView(context: Context) : View(context) {
             val s = h / (m.frameH * m.h)
             val frameLeft = slotLeft + slotW / 2f - m.frameW * m.cx * s
             val frameTop = h + m.frameH * m.bottomGap * s - m.frameH * s
+            frameBox.set(frameLeft, frameTop, frameLeft + m.frameW * s, frameTop + m.frameH * s)
             return RectF(
                 frameLeft + m.cropX * s,
                 frameTop + m.cropY * s,
@@ -322,6 +347,11 @@ class CharView(context: Context) : View(context) {
         if (iw <= 0f || ih <= 0f) return
 
         canvas.save()
+        if (inP < 1f) {
+            val k = 0.972f + 0.028f * inP
+            canvas.translate(0f, dp(12f) * (1f - inP))
+            canvas.scale(k, k, frameBox.centerX(), frameBox.centerY())
+        }
         canvas.translate(0f, bob)
         if (pop < 1f) {
             val s = 0.94f + 0.06f * pop
@@ -384,6 +414,8 @@ class CharView(context: Context) : View(context) {
         bobAnim = null
         popAnim?.cancel()
         popAnim = null
+        inAnim?.cancel()
+        inAnim = null
         drawable = null
     }
 }

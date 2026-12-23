@@ -13,8 +13,8 @@ android {
         applicationId = "com.tomdev920.toma"
         minSdk = 28
         targetSdk = 34
-        versionCode = 80
-        versionName = "3.59"
+        versionCode = 81
+        versionName = "3.60"
     }
 
     signingConfigs {
@@ -143,4 +143,4 @@ android {
 
 // build stamp: 3.58 (79) FINAL
 
-// build stamp: 3.59 (80) — parity with the web BUILD 20261223T1310 + mic, «اسمع», picture reading
+// build stamp: 3.60 (81) — band-in rise on clip switches, parity with BUILD 20261223T1310
