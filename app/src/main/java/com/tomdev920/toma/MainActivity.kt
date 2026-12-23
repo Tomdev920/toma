@@ -2156,6 +2156,25 @@ class MainActivity : Activity() {
                     }, 600)
                 }
             }
+            // harness: the notice he sees before the first clip ever leaves the phone
+            "mic-notice" -> {
+                openChat(null)
+                main.postDelayed({ showMicNotice() }, 600)
+            }
+            // harness: record for a moment, then cancel. Nothing may be uploaded.
+            "mic-cancel" -> {
+                openChat(null)
+                micHome = false
+                prefs().edit().putBoolean("mic_notice_v1", true).apply()
+                main.postDelayed({
+                    Log.i("TOMA_MIC", "harness starts a recording only to cancel it")
+                    startRecording()
+                    main.postDelayed({
+                        stopListening()
+                        Log.i("TOMA_MIC", "harness cancelled the recording")
+                    }, 2500)
+                }, 600)
+            }
             "off" -> showOffline()
             "alarm" -> openAlarm()
             "picture" -> openChat("ارسملي قطة صغيرة قاعدة على كرسي")
