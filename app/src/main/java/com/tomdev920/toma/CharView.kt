@@ -43,8 +43,8 @@ object Clips {
         "wave" to ClipMeta(578, 1008, 60, 191, 454, 576, 0.4968f, 0.5417f, 0.2427f),
         // think and angry keep the page's 656x608 frame; the crop is the union alpha box of
         // each clip, in frame pixels, so the drawn box is the figure and not the empty frame
-        "think" to ClipMeta(656, 608, 129, 53, 421, 497, 0.5183f, 0.8026f, 0.1020f),
-        "angry" to ClipMeta(656, 608, 124, 28, 407, 525, 0.4985f, 0.8421f, 0.1053f)
+        "think" to ClipMeta(656, 608, 129, 53, 422, 498, 0.5183f, 0.8026f, 0.1020f),
+        "angry" to ClipMeta(656, 608, 124, 28, 406, 524, 0.4985f, 0.8421f, 0.1053f)
     )
 
     /** The stills are cropped tight to the figure, so each needs its own upscale factor. */
@@ -327,8 +327,14 @@ class CharView(context: Context) : View(context) {
         } else {
             d.alpha = 255
         }
-        canvas.translate(r.left, r.top)
-        canvas.scale(r.width() / iw, r.height() / ih)
+        // one uniform scale: a clip is never stretched to fill its rect, whatever the numbers say
+        val sx = r.width() / iw
+        val sy = r.height() / ih
+        val sc = Math.min(sx, sy)
+        val dw = iw * sc
+        val dh = ih * sc
+        canvas.translate(r.left + (r.width() - dw) / 2f, r.top + (r.height() - dh) / 2f)
+        canvas.scale(sc, sc)
         d.setBounds(0, 0, iw.toInt(), ih.toInt())
         d.draw(canvas)
         canvas.restore()
