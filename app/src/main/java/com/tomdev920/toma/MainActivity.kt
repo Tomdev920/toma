@@ -521,7 +521,7 @@ class MainActivity : Activity() {
         cancelBandTimer()
         lastBandState = st
         chat.setBandShadow(st == "wave")
-        if (st == "sleepy" || st == "work" || st == "wave" || st == "think") {
+        if (st == "sleepy" || st == "work" || st == "wave" || st == "think" || st == "angry") {
             chat.charView.setClip(st)
         } else {
             chat.charView.setStill(st)
@@ -1142,7 +1142,8 @@ class MainActivity : Activity() {
             showOffline()
             return
         }
-        bandState(if (inputFocused) "wave" else "sleepy")
+        // the page shows the angry clip when a reply does not arrive
+        bandState("angry", 2800)
         chat.addFailRow(original)
         armIdle()
     }
@@ -1304,6 +1305,7 @@ class MainActivity : Activity() {
                     "chat-work" -> bandState("work")
                     "chat-wave" -> bandState("wave")
                     "chat-think" -> bandState("think")
+                    "chat-angry" -> bandState("angry")
                     "chat-typing" -> {
                         chat.setPresenceTyping(true)
                         chat.addTypingRow()

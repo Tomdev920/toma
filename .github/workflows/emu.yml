@@ -132,6 +132,9 @@ jobs:
           adb shell 'am start -n com.tomdev920.toma/.MainActivity --es snap chat-work' || true
           sleep 5
           adb exec-out screencap -p > out/6d-laptop-band.png || true
+          adb shell 'am start -n com.tomdev920.toma/.MainActivity --es snap chat-angry' || true
+          sleep 5
+          adb exec-out screencap -p > out/6f-angry-band.png || true
           adb shell 'am start -n com.tomdev920.toma/.MainActivity --es snap studio' || true
           sleep 6
           adb exec-out screencap -p > out/6e-drawing-bubble.png || true
