@@ -106,11 +106,6 @@ class MainActivity : Activity() {
     private var micHome = true
     private var micStatusShown = false
 
-    // ---- the mic: SpeechRecognizer in Egyptian Arabic, straight into the field
-    private var speech: SpeechRecognizer? = null
-    private var listening = false
-    private var micHome = true
-    private var micStatusShown = false
     /** while the angry clip is still playing the walk must not cut it short */
     private var angryUntil = 0L
 
